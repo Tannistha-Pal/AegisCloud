@@ -1,0 +1,11 @@
+.venv/
+node_modules/
+dist/
+runtime/
+__pycache__/
+.pytest_cache/
+.env
+ml/artifacts/
+ml/llm-results/
+data/user/
+*.pyc
