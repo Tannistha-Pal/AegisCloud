@@ -1,220 +1,173 @@
-# AegisCloud AI
+# AegisCloud — Local IAM Policy Drift
 
-Local-first network and endpoint security-intelligence **research prototype**.
-React + TypeScript + Vite, FastAPI, SQLite/SQLAlchemy, Alembic and NetworkX.
-No cloud account, API key, trained model or external inference service is required.
+AegisCloud is a local-first IAM/workload identity inventory and policy-drift review
+prototype. It runs on synthetic or operator-supplied JSON policy snapshots:
+FastAPI, SQLite/SQLAlchemy, Alembic and a React/Vite dashboard. Synthetic mode does
+not require an AWS account, credentials, Boto3, CloudTrail, or external services.
 
-## Start
+The local workflow is:
 
-Prerequisites: **Python 3.12** (3.13 supported by launcher, not tested here),
-**Node.js 22.12+** and npm. Windows validation used Python 3.12.10 / Node 24.20.0.
-First setup requires internet to install locked packages; subsequent unchanged
-launches reuse installed dependencies. Application operation and bundled fonts are local.
+1. Load deterministic synthetic identities or run one of five scenario demonstrations.
+2. Register a local identity or select a synthetic identity.
+3. Add a policy snapshot and explicitly capture its baseline.
+4. Submit a newer policy and compare normalized Allow and Deny grants, including
+   resources and syntactic condition changes.
+5. Review changes and explainable heuristic risk, then approve, dismiss, resolve, or
+   reopen a finding.
 
-Extract the ZIP, open a terminal in `aegiscloud-ai`, then:
+`approved` means a local analyst reviewed the finding. It never changes a cloud or
+local IAM policy. The engine identifies **syntactic policy drift**, not authorization
+impact: it does not calculate AWS effective permissions or evaluate trust relationships.
+
+## Run locally
+
+Prerequisites: Python 3.12 or 3.13 and Node.js 22.12+ with npm.
 
 ```powershell
-# Windows PowerShell
-.\start_windows.ps1
+# Windows PowerShell, from the repository root
+.\start_windows.cmd
 ```
 
 ```bash
-# macOS / Linux (provided, not execution-tested on this Windows machine)
+# macOS/Linux, from the repository root
 bash start_unix.sh
 ```
 
-Open **http://127.0.0.1:5173**. The launcher prints both URLs and keeps logs visible.
-Press **Ctrl+C** in that terminal to stop both services. Do not close only the browser.
-It checks prerequisites/ports, creates `.venv`, installs the backend lockfile and
-`npm ci`, automatically migrates SQLite and seeds 240 synthetic demo events if empty.
-The Vite proxy connects REST and WebSocket requests without editing any URL.
+Open http://127.0.0.1:5173. To stop the app, press Ctrl+C in the launcher terminal.
+The launcher binds locally, installs the locked backend/frontend dependencies when
+needed, and starts the API and UI. Startup applies Alembic migrations. It does not
+seed IAM identities automatically; click **Load synthetic sample** in the UI or call
+`POST /api/identities/seed`.
 
-If PowerShell blocks unsigned scripts, do not change machine policy: run the same
-launcher directly with `python .\scripts\dev.py`.
-If a port is occupied, stop the specific conflicting service; the launcher never
-kills unrelated processes or silently chooses another port.
+The `.cmd` launcher works with standard PowerShell execution policies and does not
+require changing or bypassing the system policy. To run the Python launcher directly,
+use `python .\scripts\dev.py`.
 
-## What works without models
+If PowerShell blocks the unsigned startup script, leave execution policy unchanged
+and run `python .\scripts\dev.py` from the repository root instead.
+The Vite proxy defaults to `http://127.0.0.1:8000`; set `AEGIS_API_TARGET` to point
+it at another local API port when running an isolated development instance.
 
-- Ten connected SOC screens: Overview, Live Events, Threat Intelligence, Incidents,
-  Threat Graph, Network & Endpoint, AI Investigation, Response Center, Model Lab,
-  Settings / Data.
-- Validated network/endpoint/auth/system events; searchable/paginated event ledger;
-  CSV/JSONL preview/import and malformed-row reports; bounded live WebSocket stream.
-- Deterministic authentication-burst, outbound-volume, port-sweep and upstream
-  suspicious-process rules. Thresholds are research defaults, not tuned guarantees.
-- Entity/time-window incident correlation, notes, assignment, acknowledgement,
-  closure, evidence timelines, risk component breakdown and sanitized JSON reports.
-- Interactive keyboard-accessible graph with node/edge provenance.
-- Evidence-grounded deterministic investigation summaries, clearly marked **not an
-  active LLM**. Questions and uncertainty are distinguished from findings.
-- Approval-gated, audited **simulation-only** response workflow. There is deliberately
-  no live blocking, process termination, account disabling or cloud mutation adapter.
-- Transparent absent/incompatible model states; optional RF/Isolation Forest/GRU
-  loaders. Confusion matrices and PR curves appear only when real metrics are loaded.
+The default SQLite database is `runtime/aegiscloud.db`. Configure a different local
+database with `AEGIS_DATABASE_URL`. Migration `0002` adds IAM domain tables, and
+`0003` adds Deny-delta columns without dropping or rewriting existing telemetry/SOC
+tables or rows. Existing legacy SOC API/data and ML code are retained, but are not
+the IAM product workflow.
 
-The interface uses the requested Obsidian, Warm Paper, Bone, Coral, Moss and Amber
-palette with locally installed Instrument Serif, Geist and IBM Plex Mono.
-Charts and KPIs come from API data, not invented performance figures.
+## Local API and review
 
-## Data import
+Interactive API documentation: http://127.0.0.1:8000/docs while running.
 
-Use **Settings / Data → Preview import → Import valid records**.
-Examples are in `data/samples/events.csv` and `events.jsonl` and contain only synthetic
-observations/documentation IP ranges. Their fixed timestamps may require **Last year**
-when imported later; first-run demo timestamps are anchored to the launch date.
+| Method | Route | Purpose |
+|---|---|---|
+| `GET` | `/api/dashboard` | API-backed identity/finding totals, pending reviews, risk distribution, recent snapshots |
+| `GET` | `/api/identities?q=&identity_type=&page=&size=` | Search normalized identity inventory |
+| `POST` | `/api/identities` | Register a local identity (no provider credentials or external calls) |
+| `POST` | `/api/identities/seed` | Idempotently load synthetic identities and starting policy snapshots |
+| `GET` | `/api/identities/{id}` | Identity, baseline/current comparison, and snapshot history |
+| `POST` | `/api/identities/{id}/baseline` | Capture the latest valid snapshot as a baseline |
+| `POST` | `/api/identities/{id}/snapshots` | Validate/persist a policy snapshot and compare it with the latest baseline |
+| `GET` | `/api/demo/scenarios` | List five synthetic scenarios and expected outcomes |
+| `POST` | `/api/demo/scenarios/{scenario_id}/run` | Persist and execute a scenario demonstration |
+| `POST` | `/api/demo/reset` | Remove scenario-tagged records only (exact confirmation required) |
+| `GET` | `/api/findings?status=&identity_id=&page=&size=` | List policy drift findings |
+| `GET` | `/api/findings/{id}` | Finding details and risk-rule explanations |
+| `PATCH` | `/api/findings/{id}` | Set `status` to `open`, `approved`, `dismissed`, or `resolved` |
+| `GET` | `/api/findings/export?format=json\|csv` | Download findings |
+| `GET` | `/api/aws/status` | AWS provider-chain status and connection metadata |
+| `PUT` | `/api/aws/config` | Save region/profile configuration without secrets |
+| `POST` | `/api/aws/test` | Validate STS account access |
+| `POST` | `/api/aws/collect` | Read-only IAM role collection |
+| `GET` | `/api/aws/collections` | AWS collection history |
+| `GET` | `/api/aws/collections/{id}` | Collection details and errors |
+| `GET` | `/api/aws/collections/latest` | Latest successful or partial collection |
+| `POST` | `/api/trust/identities/{id}/snapshots` | Add a trust-policy snapshot |
+| `POST` | `/api/trust/identities/{id}/baseline` | Capture a trust baseline |
+| `GET` | `/api/trust/identities/{id}/comparison` | Compare trust baseline and current snapshot |
+| `GET/PATCH` | `/api/trust/findings/{id}` | List/filter or review trust findings |
+| `POST` | `/api/cloudtrail/upload` | Upload CloudTrail JSON |
+| `GET` | `/api/cloudtrail/events` | Investigate uploaded event history |
+| `GET` | `/api/cloudtrail/findings/{id}/correlations` | View possible finding correlations |
 
-Required: `timestamp` (timezone-aware ISO 8601), `source_type` and `event_name`.
-Optional: `event_id`, host/user/IP/protocol fields, `features`, `labels`, `raw_ref`.
-Unknown top-level fields are rejected. Event IDs are idempotent.
+Example capture and compare:
 
-CSV supports JSON-encoded `features`/`labels`, or columns like
-`feature.bytes_out`, `feature.failed_attempts` and `feature.suspicious_process`.
-Mapping is a JSON object from input column to normalized name, for example
-`{"when":"timestamp","host":"host_id"}`. The importer does **not** invent semantics
-for an arbitrary CIC dataset; configure mappings and normalized features explicitly.
-Requests are capped at 5 MiB, imports at 5,000 rows, direct batches at 1,000 events.
-The report includes the first 100 row errors and states whether more were omitted.
-Invalid rows are not silently accepted. Uploads are never executed.
+```json
+POST /api/identities/syn_role_worker/baseline
+{"note":"Reviewed local fixture"}
+```
 
-## Models and notebook
+```json
+POST /api/identities/syn_role_worker/snapshots
+{
+  "label":"reviewed policy snapshot",
+  "policy_document":{
+    "Version":"2012-10-17",
+    "Statement":[
+      {"Effect":"Allow","Action":"sqs:ReceiveMessage","Resource":"arn:aws:sqs:us-east-1:111122223333:orders"},
+      {"Effect":"Allow","Action":"iam:PassRole","Resource":"*"}
+    ]
+  }
+}
+```
 
-The improved notebook is `ml/notebooks/aegiscloud_training.ipynb`.
-The original is preserved as `aegiscloud_training.original.ipynb`; your Downloads
-originals are unchanged.
+Actions are normalized case-insensitively; resource strings are preserved. Statement
+and action/resource arrays are supported, and duplicate grants are collapsed. JSON
+key ordering or formatting alone does not create drift. Conditions are preserved and
+compared as JSON, but their meaning is not evaluated. Explicit Deny deltas are
+reported separately from Allow grants; they are not treated as Allow permissions.
+`NotAction`, `NotResource`, and principal-based forms are rejected with a clear
+validation error. Unsupported policy constructs are not silently approximated.
 
-1. Install the app dependencies through the launcher.
-2. Select the app `.venv` interpreter in Jupyter/VS Code. Optional execution tools:
-   `.venv\Scripts\python -m pip install -r ml\requirements-notebook.txt`.
-3. Supply legally obtained CSE-CIC-IDS2018 CSV files; no raw dataset is bundled.
-4. Configure label/time/entity/excluded columns and held-out labels **before fitting**.
-5. Execute the notebook or use `python -m ml.training --config <your-config.json>`
-   with the project's interpreter. See `ml/configs/training.example.json`.
+Risk is a deterministic review heuristic, not a probability or AWS risk rating.
+Added grants can trigger documented points for new Allow permissions, wildcard action
+or resource, privileged IAM/role actions, secret reads, destructive actions, data
+writes, KMS decryption, sensitive resource names, and condition changes. Removing an
+Allow grant by itself scores zero and is explicitly described as a removal, not a
+security threat. Adding an explicit Deny scores zero; removing a Deny guardrail gets
+a documented rule because it may remove a restriction elsewhere. Each finding
+includes a capped score (0–100), risk level, triggered rules, explanation, potential
+impact, and remediation. A narrower resource scope is identified separately and does
+not receive privilege-expansion points. A broader matching resource pattern is also
+reported as a scope expansion; its wildcard/resource points explain its contribution.
 
-The runner implements train-only preprocessing, chronological or capture/group
-splits (no random-row fallback), feature-vector deduplication, class-weighted RF,
-benign-trained Isolation Forest, validation-derived anomaly threshold, held-out
-family evaluation, metrics/CSV/model-card export and checksummed inference bundles.
-Optional grouped GRU training requires PyTorch and trustworthy host/time columns.
-Optional QLoRA uses four sequential candidates and separate reviewed instruction
-datasets, explicit license acceptance and exact model commit revisions. See the
-notebook, `ml/llm_experiment.py` and [research evidence](docs/RESEARCH.md).
+## Synthetic scenario demonstrations
 
-Install optional GPU dependencies only in a compatible CUDA/Colab environment:
-`python -m pip install -r ml/requirements-optional.txt`.
-Those optional pins and GPU execution are **not verified on a T4 here**.
-No automatic model downloads or training occur at application startup.
+The **Demonstrations** page includes five ready-to-run, explicitly labeled scenarios:
+Normal Payment-Service, expanded S3 access, wildcard S3 permissions, excessive
+Backup-Service privileges, and sensitive IAM permissions on an application identity.
+Each card provides the identity configuration, baseline and modified JSON policy,
+expected drift/risk explanation, and the actual result after running it.
 
-### Install trusted artifacts
+Use the **Reset scenario data** control and type `RESET DEMO` to confirm. The API
+requires `{"confirm":"RESET_DEMO_SCENARIOS"}`. Reset removes only tagged scenario
+identities and their snapshots, baselines, and findings. It preserves unrelated
+identities and all audit history.
 
-Copy complete exported `random_forest`, `isolation_forest`, optional `gru` directories
-under `ml/artifacts/`. Copy `.env.example` to `.env` and explicitly set
-`AEGIS_TRUST_LOCAL_MODELS=true` **only for artifacts you trust**, then restart.
-An alternative local directory can be set using `AEGIS_MODEL_DIR`.
-The app validates versioned manifests, paths, feature schema and SHA-256 integrity.
-**Checksums do not make pickle/joblib files safe. Never load an untrusted artifact.**
-Train and serve with the same locked scikit-learn version.
+## Current scope and limitations
 
-Inference requires exact training feature names in `event.features`; missing or
-incompatible inputs yield visible warnings, not fabricated model scores. GRU context
-uses persisted same-host events ordered by timestamp; `host_id` must match training
-entity semantics and enough context must exist. Online GRU deployment requires
-PyTorch; without it the app stays in rules mode. LLM adapters are exported as an
-offline experiment and are not automatically deployed into the running application.
+Phase 3 adds optional read-only AWS collection, trust-policy drift findings, and
+uploaded CloudTrail event investigation. The AWS collector uses Boto3 and the standard
+AWS credential provider chain. It never writes to AWS and never stores raw credentials.
+AWS collection is unavailable until credentials and permissions are configured; the
+application remains fully usable in synthetic/local mode.
 
-## Tests and verification
+Trust-policy analysis normalizes principals, actions, and conditions and produces
+separate findings. It does not evaluate effective AWS authorization or claim that an
+external principal is malicious. CloudTrail support is based only on uploaded JSON
+files. Event-to-finding matches are labeled possible correlations, not proof of
+causation. Live CloudTrail monitoring is not implemented.
+
+The prior SOC event/incident APIs and ML research modules remain in the repository
+for data/history compatibility; the active React UI now presents IAM inventory,
+baselines and drift findings instead.
+
+## Tests
 
 ```powershell
-# From project root, after first setup
 .\.venv\Scripts\python.exe -m pytest -q
 npm.cmd --prefix frontend test
 npm.cmd --prefix frontend run build
-
-# While the app is running; writes clearly synthetic test evidence and closes its incident
-.\.venv\Scripts\python.exe .\scripts\smoke.py
-
-# Optional full notebook execution on temporary synthetic software-test data
-.\.venv\Scripts\python.exe -m pip install -r .\ml\requirements-notebook.txt
-.\.venv\Scripts\python.exe .\scripts\validate_notebook.py
 ```
 
-On Unix use `.venv/bin/python` and `npm` in equivalent commands.
-See [test report](docs/TEST_REPORT.md) for actual results, warnings and untested scope,
-and [manual smoke workflow](docs/SMOKE_TEST.md) for reproducible browser checks.
-
-## Configuration and operating limits
-
-- Single-device **local analyst session**, no multi-user authentication or role-based
-  authorization. Bind only to `127.0.0.1`; do not expose this prototype to a LAN/public
-  internet, tunnel it or use it for production monitoring.
-- `.env` supports only `AEGIS_` key/value settings; safe defaults are in `.env.example`.
-- SQLite database lives in `runtime/aegiscloud.db`. Alembic upgrades run on startup.
-- Risk is a weighted heuristic (default 75% strongest detector, 15% asset criticality,
-  10% correlation). Taking the strongest detector avoids adding correlated detectors.
-  Settings can change weights for new detections only. Incident score is peak observed
-  risk; no automatic decay. Context contributions are **not attack probabilities**.
-- Correlation uses host, otherwise source IP, otherwise user within a 30-minute
-  interval; it is not a full probabilistic or multi-entity campaign engine.
-- Graph is rebuilt from the latest 500 persisted events; it is not an unlimited
-  graph database. Overview time/severity filters do not change that stated graph scope.
-- Live Events can pause updates without pausing ingestion. Reconnection or bounded
-  queue overflow triggers REST resynchronization; this is not a durable message bus.
-- Retention must be explicitly applied. It removes only expired uncorrelated events;
-  incident context/evidence and audit history are intentionally retained.
-- Raw sensitive payloads are rejected by selected field-name guards, not a complete
-  DLP system. Sanitize input yourself. Sanitized reports omit host/user/IP values,
-  free-text notes and raw feature values.
-- No production security certification, calibrated probability, live drift estimate,
-  real dataset benchmark, LANL validation or guaranteed zero-day detection is claimed.
-  Real-dataset GRU and GPU/QLoRA experiments need external data/hardware; measured software-test
-  outcomes are not research conclusions.
-- Google Cloud, PostgreSQL and Neo4j are future adapters, not runtime requirements.
-  Docker is optional in the blueprint and is not included in this release.
-
-## Troubleshooting
-
-- `python` not found: install Python 3.12 with Add to PATH and reopen the terminal.
-- Node error: install Node LTS 22.12+ with npm. Node 24.20.0 was tested.
-- npm PowerShell execution-policy error: use `npm.cmd`; the launcher uses it on Windows.
-- Backend offline: inspect the startup terminal, verify ports 8000/5173, then Retry.
-- Empty data: clear search/severity filters, expand the time range or Load synthetic demo.
-  Demo seed uses stable IDs and never duplicates existing demo rows.
-- Missing models: expected until you install your trusted trained bundles. Rules stay on.
-- Training fails on time/label schema: inspect the notebook's quality report and set
-  exact column names. A chronological slice with only benign labels cannot train
-  a supervised attack classifier; choose representative captures rather than inventing results.
-- Optional CUDA error: keep the app in rules mode and resolve the research environment
-  separately. No secrets or cloud setup are needed for the app.
-
-## Architecture and release contents
-
-[Architecture and API](docs/ARCHITECTURE.md) documents responsibilities and contracts.
-
-```text
-aegiscloud-ai/
-  frontend/                 React UI, tests, Vite config, npm lockfile
-  backend/app/              schemas, API, services, repositories, detectors, SQLite
-  backend/migrations/       Alembic schema migration
-  backend/tests/            ingestion, response, leakage and artifact tests
-  backend/requirements.lock Fully pinned app/test dependencies
-  ml/notebooks/             updated notebook and original supplied notebook
-  ml/configs/               research configuration example
-  ml/*.py                   tabular/anomaly/GRU/optional QLoRA workflows
-  ml/requirements-*.txt     optional notebook and GPU dependencies
-  data/samples/             small synthetic CSV/JSONL examples
-  docs/                     architecture, research, tests and smoke workflow
-  scripts/                  launcher, live smoke, notebook validation, ZIP builder
-  start_windows.ps1
-  start_unix.sh
-  .env.example
-  README.md
-  LICENSE
-  MANIFEST.json             per-file size and SHA-256 inventory
-```
-
-The archive excludes `.venv`, `node_modules`, compiled frontend assets, runtime
-databases, secrets, caches, raw datasets and trained checkpoints. It contains source
-and lockfiles, not a fully offline installer. `MANIFEST.json` lists all archive
-payload files except itself (a file cannot contain its own checksum).
-The ZIP is accompanied by `aegiscloud-ai.zip.sha256`. Rebuild with
-`python scripts/build_release.py` after completing checks.
+See [architecture and API](docs/ARCHITECTURE.md), [synthetic workflow](docs/SMOKE_TEST.md),
+and [validation report](docs/TEST_REPORT.md).

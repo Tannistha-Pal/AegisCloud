@@ -1,38 +1,78 @@
-# Reproducible smoke workflow
+# Phase 2 IAM Drift Smoke Workflow
 
-1. Extract the release to a new directory. Install Python 3.12 and Node 22.12+.
-   Run `start_windows.ps1` or `bash start_unix.sh`. Do not manually configure URLs.
-2. Open http://127.0.0.1:5173. Confirm the synthetic banner, 240 initial observations
-   and rules-ready/model-unavailable statuses. Inspect browser network responses:
-   `/api/health` must come through port 5173 and report database ready.
-3. Open Live Events, enter a unique event ID in Global search. POST a current,
-   timezone-aware auth event with that ID and `features.failed_attempts=15` using
-   the API docs. Confirm the row appears without Refresh; inspect its detail.
-4. Pause the stream, ingest another event, confirm paused view stays unchanged;
-   resume and confirm REST resynchronization catches up.
-5. Search for the host, open Incidents and inspect its correlated finding. Assign
-   an analyst, acknowledge/investigate, add a note, refresh and verify persistence.
-6. Open Threat Graph. Select or keyboard-activate a host node. Verify its displayed
-   event IDs exist in the event ledger. The API supports incident-scoped graphs.
-7. Open AI Investigation, choose the incident and Build evidence summary. Every
-   finding must cite actual event IDs; the mode must say deterministic, not LLM.
-8. Open Response Center, select an incident, preview an action. Simulation cannot
-   run until its checkbox and exact text are supplied. Inspect audit trail afterward.
-   `scripts/smoke.py` also checks the backend denies an unapproved execution.
-9. In Settings / Data preview/import both sample formats. Try invalid JSONL lines,
-   missing timezone, invalid source type and an unsupported file extension. Confirm
-   useful errors and no crash. Invalid rows must be excluded, not accepted.
-10. Inspect all other navigation views. In Model Lab, missing artifacts must not
-    produce invented benchmark metrics. If trusted trained bundles are installed,
-    verify real matrix/curve data and clear drift-unmeasured status.
-11. Export an incident report. Host/user/IP values and free-text notes must be omitted,
-    while event provenance and detector version remain.
-12. Check at 1280px desktop and 768px tablet widths, then use keyboard focus/Enter
-    to navigate graph nodes. No whole-page horizontal overflow should occur.
-13. Stop the launcher with Ctrl+C. Both ports should become free. Start again and
-    confirm analyst edits persist, not a freshly fabricated dashboard.
+## Five-scenario demonstration
 
-Automated live equivalent for core data path:
-`<project-python> scripts/smoke.py`.
-The test inserts clearly synthetic evidence and closes its own incident; audit
-history remains by design. Backend integration tests use temporary databases.
+1. Start from the repository root with `.\start_windows.ps1` (or `bash start_unix.sh`
+   on macOS/Linux), then open http://127.0.0.1:5173. If PowerShell blocks the
+   unsigned script, use `python .\scripts\dev.py`; do not change execution policy.
+2. Select **Demonstrations**. Verify all five cards are labeled **SYNTHETIC**:
+   Normal Payment-Service, expanded S3 access, wildcard S3 permissions,
+   Backup-Service excessive privileges, and sensitive application IAM permissions.
+3. Expand each card and inspect its initial identity configuration, baseline policy,
+   modified policy, expected deltas, triggered rules, and risk explanation.
+4. Run each scenario. Normal Payment-Service must report no drift. The others should
+   create persisted findings with expected Allow deltas and rule-based scores.
+   The page shows expected and actual explanations side-by-side.
+5. To reset only these runs, type `RESET DEMO` and select **Reset scenario data**.
+   Verify scenario identities/findings disappear while non-demo records and audit
+   history remain. Do not expect unrelated synthetic sample identities to be removed.
+
+## Manual baseline-to-review workflow
+
+1. Check that the dashboard totals and risk distribution load from the API. A fresh
+   database begins with no identities; click **Load synthetic sample** to add sample
+   identities. No AWS credentials are requested.
+2. Open **Identity inventory**, select a synthetic identity, and inspect its latest
+   snapshot. Capture a baseline and verify the persisted timestamp/grant count.
+3. Add a changed policy snapshot (or click **Add sample drift**). The baseline should
+   remain unchanged. Review the side-by-side comparison: additions and removals are
+   visibly distinct, as are explicit Deny and condition changes.
+4. Open **Drift findings**. Check score, level, triggered rules, reason, potential
+   impact, remediation, timestamps, and approval state.
+5. Approve or dismiss the finding, then reload. Confirm the state persists. Check
+   JSON/CSV exports and ensure the finding is present. A review action never changes
+   IAM policy.
+6. Submit an unsupported policy construct such as `NotAction` or malformed input.
+   The API/UI should return a clear validation error and not silently approximate it.
+
+## Live API smoke
+
+With the backend and Vite frontend running:
+
+```powershell
+.\.venv\Scripts\python.exe .\scripts\smoke.py
+```
+
+```bash
+.venv/bin/python scripts/smoke.py
+```
+
+The script calls the API through the UI proxy, ensures synthetic fixtures exist,
+captures a baseline, stores a changed policy snapshot, verifies permission deltas
+and privileged-action risk, updates review status, exercises JSON/CSV exports, and
+verifies malformed-policy rejection. It marks its finding resolved but retains smoke
+snapshots and audit history. Run against a disposable database if that history is not
+desired.
+
+## Automated P0 checks
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+npm.cmd --prefix frontend test
+npm.cmd --prefix frontend run build
+```
+
+Backend tests use temporary SQLite databases and do not alter `runtime/aegiscloud.db`.
+They exercise the addition/removal, resource scope, statement, condition, arrays,
+explicit Deny, normalization, risk, scenario expectations/reset, review status,
+dashboard, and persistence workflows. Frontend tests cover API-backed dashboard
+values, baseline/current comparison, finding explanations, synthetic scenario UI and
+exact reset confirmation.
+
+## P0 limits
+
+The engine compares syntactic declared policy statements. It does not evaluate AWS
+effective permissions, explicit-Deny precedence, condition logic, resource policies,
+trust policies, service control policies, permission boundaries, or cross-account
+role paths. AWS Boto3 collection, CloudTrail and advanced trust/correlation analysis
+are not implemented.

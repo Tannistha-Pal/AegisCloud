@@ -1,90 +1,100 @@
-# Validation report
+# Phase 2 IAM Drift Validation Report
 
-Date: 18 November 2026 (local). This report records software verification, not
-CSE-CIC-IDS2018 detection accuracy or a production security assessment.
+Generated: 2026-12-14
+Target: AegisCloud local IAM policy drift application
 
-## Environment
+## Summary
 
-- Windows, Python 3.12.10, Node.js 24.20.0, npm 11.19.0.
-- Isolated project `.venv`; locked backend dependencies and npm lockfile.
-- Actual FastAPI + migrated SQLite + Vite proxy, not a mocked API.
-- VS Code integrated browser used for UI verification.
+| Tier | Result | Exit code | Evidence |
+|---|---|---:|---|
+| Startup | PASS | 0 | Isolated FastAPI and Vite servers started; `/api/health`, `/api/demo/scenarios`, dashboard and UI returned HTTP 200 |
+| Backend integration | PASS | 0 | `.\.venv\Scripts\python.exe -m pytest -q`: 63 passed, 1 skipped |
+| Frontend tests | PASS | 0 | `npm test`: 11 passed across 4 test files |
+| TypeScript and production build | PASS | 0 | `npm run build`: TypeScript check and Vite production build succeeded |
+| Live API / SQLite smoke | PASS | 0 | `.\.venv\Scripts\python.exe scripts\smoke.py http://127.0.0.1:18001` |
+| Browser E2E | PASS | 0* | Integrated Playwright browser exercised all five scenarios, review status, reload, policy comparison and scoped reset |
+| Phase 3 AWS/trust/CloudTrail backend | PASS | 0 | Final run `63 passed, 1 skipped`, including Botocore Stubber collection tests |
+| Frontend Phase 3 build | PASS | 0 | TypeScript check and Vite production build succeeded |
 
-## Completed checks
+`*` Browser automation actions completed without error; the integrated browser tool
+does not emit a process exit code. The API smoke runner exited with code 0.
 
-| Check | Result |
-| --- | --- |
-| Backend and training integration suite | 23 passed, including actual optional CPU GRU training/export/inference |
-| Frontend Vitest suite | 7 passed across 4 test files |
-| TypeScript check and Vite production build | Passed |
-| Python source compilation | Passed |
-| Full updated notebook execution | All 7 code cells passed on 400 temporary synthetic rows; evaluation plot and artifacts produced |
-| Initial local launch and frontend proxy health | Passed; 240 seeded events, 36 initial incidents |
-| Live API / WebSocket smoke | Passed: ingest, live update, incident, graph provenance, explanation, approval denial, approved simulation, status/notes |
-| Live UI event visibility | Unique synthetic event appeared through live stream, searchable and inspectable |
-| UI incident workflow | Assignment, persisted note and investigating status verified |
-| Persistence after restart | Analyst assignment, note and investigating status re-read successfully in a new application instance |
-| UI investigation | Grounded summary cited the actual synthetic event ID and displayed uncertainty |
-| UI response workflow | Button disabled before approval/confirmation; approved simulation persisted without real action |
-| UI import | JSONL preview showed 3 valid / 0 invalid, then imported 3 records through the UI |
-| UI graph | Keyboard activation exposed correct event provenance |
-| UI model absence | Rules ready and four optional model slots unavailable, with explicit reasons |
-| UI navigation | All ten screens opened with connected API data and no application alerts |
-| Offline/recovery state | Forced health request failure produced offline error; retry recovered |
-| Responsive sizing | No whole-page horizontal overflow in tested 1280px desktop and 768px tablet graph views |
-| Clean extraction first-run setup | Passed: new virtualenv, locked pip install, npm ci, migration, 240 demo events, working frontend proxy |
-| Clean extraction backend tests | 22 passed, 1 expected optional-PyTorch skip; no failed tests |
-| Clean extraction frontend tests/build | 7 passed; TypeScript and production build passed |
-| Clean extraction live smoke | Passed against final source: REST/proxy, live stream, ingestion, incident, graph, explanation, approval gate, simulation and timezone-aware audit |
-| Final browser reconnect to clean install | Mission control loaded, stream live, no application alerts; 241 events after one explicit smoke insertion |
-| Archive manifest / checksum | ZIP CRC and every payload SHA-256 verified; standalone ZIP checksum generated |
+## Environment and test data
 
-Backend cases cover import preview/no-write, malformed CSV/JSONL, column mapping,
-upload limits, timezone validation, selected sensitive-field rejection, host/origin
-restrictions, idempotency, correlation windows, graph/evidence linkage, sanitized
-export, approval denial/audit, validated risk configuration and evidence-preserving
-retention. Training cases verify chronological/group isolation, global duplicate-vector
-removal, held-out labels excluded before fitting/tuning, loadable/checksummed artifact
-exports and path rejection.
+- Node.js: available, v22.18.0.
+- Playwright Chromium: installation succeeded with `npx --yes playwright install chromium`.
+- Docker: unavailable because the daemon did not respond. Docker was not required:
+  backend tests and the live demonstration used isolated SQLite databases.
+- Backend tests use temporary SQLite databases. The live smoke/demo ran on loopback
+  port 18001 against a uniquely named temporary database, not
+  `runtime/aegiscloud.db`.
+- The existing runtime SOC database was checked read-only: events 240, incidents 36,
+  detections 44, response actions 0, settings 1. IAM migration tests seeded legacy
+  SOC rows at migration `0001`, applied revisions through `0003`, and verified those
+  event, incident and detection rows remained.
+- Existing Starlette/httpx test-client deprecation warning remains; it did not fail
+  the suite. One optional training test was skipped because the optional `torch`
+  dependency is not installed.
 
-Frontend tests cover error surfacing, multipart boundaries, graph keyboard provenance,
-non-fabricated empty charts, real matrix/curve rendering and preservation of an analyst
-note drafted while an assignment update is in flight.
+## Coverage and observed behavior
 
-## Issues found and resolved during validation
+Backend coverage includes:
 
-- Notebook plotting needed a NumPy confusion matrix, not its exported JSON list.
-  Corrected and the entire notebook re-executed successfully.
-- Saving an assignment could clear a note draft entered during the request.
-  Corrected and covered by the frontend regression test.
-- Audit timestamps restored from SQLite needed explicit UTC offsets for browser
-  rendering. Corrected and covered by a backend test.
-- WebSocket runtime required an explicit pinned transport dependency. Added.
-- RF runtime decisions use the same aggregate non-benign threshold as offline binary
-  evaluation. Isolation Forest uses its exported benign-validation threshold rather
-  than an unrelated display-score cutoff.
-- A transient parallel Vitest worker-start timeout occurred in the shared Windows
-  environment. A bounded single-thread-worker configuration passed all 7 cases;
-  no test was disabled to obtain the passing result.
+- Added `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:*`, `Action: "*"`,
+  `secretsmanager:GetSecretValue`, `iam:PassRole`, and `iam:AttachRolePolicy`.
+- Allow removal, resource-scope expansion/reduction, statement/action modification,
+  condition changes, multi-statement policies, action/resource array products,
+  explicit Deny addition/removal, unsupported inputs, and formatting/case
+  normalization.
+- Five demo expected-outcome contracts, exact risk rules, unrelated-record-safe
+  reset, status/dashboard behavior, persistence across app restart, and additive
+  migration preservation of SOC rows.
 
-## Warnings and unverified scope
+Frontend coverage includes API-backed dashboard metrics, baseline/current comparison,
+finding explanations/status, synthetic scenario labeling, and confirmation-gated
+reset.
 
-- The pinned Starlette test client emits an httpx deprecation warning. The current
-  suite passes; this is a future test-transport migration notice, not a suppressed failure.
-- No CSE-CIC-IDS2018 raw files were supplied. No real dataset training, measured
-  detection quality or model weights are claimed.
-- Optional T4/CUDA, full QLoRA candidate training, LLM human evaluation, LANL
-  generalization and live distribution drift are unverified/unmeasured.
-  The GRU path was trained for one epoch on a small synthetic CPU fixture with
-  PyTorch 2.9.1+cpu and its exported adapter successfully performed inference.
-  This verifies the software path, not real-dataset performance or T4 compatibility.
-- macOS/Linux launcher is provided but not executed on this Windows machine.
-  Windows clean installation used the documented `python scripts/dev.py` fallback
-  because the machine blocks direct unsigned PowerShell scripts; no machine execution
-  policy was changed.
-- Local-session architecture is not production authentication or a multi-user boundary.
-- A passing smoke test is not a security certification or proof of zero-day detection.
+The browser demonstration ran all five scenarios against the real API and SQLite:
 
-Temporary notebook datasets, outputs and kernelspec are cleaned automatically. Tests
-use temporary databases; release ZIP excludes runtime databases, environments, caches,
-raw datasets, generated model artifacts and secrets.
+| Scenario | Observed result |
+|---|---|
+| Normal Payment-Service | No drift; risk 0, low |
+| Payment-Service with expanded S3 access | One Allow added; risk 55, medium |
+| Payment-Service with wildcard permissions | One Allow added; risk 75, high |
+| Backup-Service with excessive privileges | One Allow added and one removed; risk 95, critical |
+| Application identity with sensitive IAM permissions | Two Allows added; risk 100, critical |
+
+The UI displayed findings and explanations. One finding was approved, the browser was
+reloaded, and the API returned the approved status. Baseline/current policy comparison
+showed both additions. The confirmation-gated reset removed 5 scenario identities,
+10 snapshots and 4 findings while preserving four non-demo identities, one unrelated
+finding, and audit history. A subsequent live smoke retested synthetic fixture
+loading, baseline capture, changed snapshot, finding, risk reason, approval/resolution,
+exports and malformed-policy rejection.
+
+## Phase 3 mock validation
+
+The automated backend suite uses Botocore Stubber and mocked collector-service inputs. Covered
+behavior includes IAM role and policy collection, pagination, inline and attached
+policies, trust-policy collection, missing credential handling, AWS collection
+persistence, trust principal/account/service/wildcard/condition drift, CloudTrail JSON
+parsing and upload, and possible trust-finding/CloudTrail correlation.
+
+These tests are **MOCK TESTED ONLY**. No real AWS account or live credential chain was
+used by the automated verification. No secret values are stored in SQLite or returned
+by the AWS status/API responses.
+
+## Phase 3 known limitations
+
+- Live AWS account verification remains operator-dependent.
+- CloudTrail import is file-based; no live CloudTrail ingestion or real-time monitor.
+- Trust and permission conditions are compared syntactically, not authorization semantics.
+- Correlations are evidence matches and explicitly do not prove causation.
+- Resource policies and effective AWS permissions are not calculated.
+
+## Verdict
+
+**Overall: PASS for the synthetic/local IAM workflow.** This does not establish AWS
+authorization correctness, production readiness, or compatibility with all IAM
+policy language. Risk scores are deterministic heuristics; conditions and effective
+permissions are not evaluated.

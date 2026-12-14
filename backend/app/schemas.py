@@ -2,7 +2,7 @@ import json
 import math
 import re
 from datetime import datetime, timezone
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -92,3 +92,60 @@ class RiskConfig(BaseModel):
         if abs(self.detector_weight + self.asset_weight + self.correlation_weight - 1) > 1e-6:
             raise ValueError("risk weights must sum to 1")
         return self
+
+
+class PolicySnapshotRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    policy_document: dict[str, Any]
+    label: str = Field(default="Policy snapshot", min_length=1, max_length=160)
+
+
+class IdentityCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=200)
+    identity_type: Literal["user", "role", "workload", "service_account"]
+    environment: str = Field(default="local", min_length=1, max_length=80)
+    owner: str = Field(default="", max_length=120)
+
+
+class BaselineRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str = Field(default="", max_length=500)
+
+
+class DriftFindingPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["open", "approved", "dismissed", "resolved"]
+
+
+class DemoResetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm: Literal["RESET_DEMO_SCENARIOS"]
+
+
+class AWSConfigRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    region: str = Field(default="us-east-1", min_length=1, max_length=80)
+    profile_name: str | None = Field(default=None, max_length=200)
+
+
+class AWSCollectionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    role_name: str | None = Field(default=None, max_length=200)
+
+
+class TrustSnapshotRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    trust_policy: dict[str, Any]
+    source: Literal["synthetic", "mocked", "aws-collected"] = "synthetic"
+    label: str = Field(default="Trust policy snapshot", min_length=1, max_length=160)
+
+
+class TrustBaselineRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str = Field(default="", max_length=500)
+
+
+class TrustFindingPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["open", "reviewed", "accepted", "resolved", "dismissed"]
