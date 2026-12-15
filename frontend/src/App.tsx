@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { api, errorMessage } from "./api";
 import type {
   AWSCollection, AWSPolicyVersion, AWSStatus, CloudTrailEvent, DemoScenario, DriftComparison, DriftFinding,
@@ -31,6 +32,19 @@ const permissionKey = (grant: PermissionGrant) =>
   `${grant.action} → ${grant.resource} / ${JSON.stringify(grant.condition ?? {})}`;
 const permissionLabel = (grant: PermissionGrant) =>
   `${grant.action} → ${grant.resource}${grant.condition ? ` / Condition ${JSON.stringify(grant.condition)}` : ""}`;
+
+function NavigationIcon({ screen }: { screen: Screen }) {
+  const paths: Record<Screen, ReactNode> = {
+    Overview: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
+    "Identity inventory": <><circle cx="9" cy="7" r="3" /><path d="M3 21v-2a6 6 0 0 1 12 0v2" /><path d="M16 11a4 4 0 0 1 5 4v6" /></>,
+    "Drift findings": <><path d="M12 3 3 7v5c0 5 3.8 8.7 9 10 5.2-1.3 9-5 9-10V7l-9-4Z" /><path d="m8.5 12 2.2 2.2L15.8 9" /></>,
+    "AWS integration": <><path d="M4 7h16v10H4z" /><path d="M8 11h8M8 15h5" /><path d="M7 3v4M17 3v4M7 17v4M17 17v4" /></>,
+    "Trust drift": <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /><path d="M7 3 3 7M17 3l4 4" /></>,
+    CloudTrail: <><path d="M4 5h16v14H4z" /><path d="M8 9h8M8 13h5M8 17h7" /></>,
+    Demonstrations: <><path d="m8 5 11 7-11 7V5Z" /><path d="M4 5v14" /></>,
+  };
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[screen]}</svg>;
+}
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>("Overview");
@@ -444,7 +458,9 @@ export default function App() {
       <div className="workspace"><span className="status-dot" /> LOCAL WORKSPACE <small>Synthetic-first / no cloud calls</small></div>
       <nav aria-label="Main navigation">{screens.map((item, index) =>
         <button key={item} aria-current={screen === item ? "page" : undefined} onClick={() => navigate(item)}>
-          <span className="nav-index">{String(index + 1).padStart(2, "0")}</span>{item}
+          <span className="nav-icon"><NavigationIcon screen={item} /></span>
+          <span className="nav-label">{item}</span>
+          <span className="nav-index">{String(index + 1).padStart(2, "0")}</span>
           {item === "Drift findings" && dashboard.pending_reviews > 0 && <span className="nav-count">{dashboard.pending_reviews}</span>}
         </button>)}</nav>
       <div className="sidebar-bottom"><span className="badge simulation">LOCAL / SYNTHETIC</span>
@@ -453,7 +469,7 @@ export default function App() {
       </div>
     </aside>
     <div className="main-shell">
-      <header className="topbar"><span className="breadcrumb">IAM WORKSPACE <span>/</span> {screen.toUpperCase()}</span>
+      <header className="topbar"><div className="topbar-context"><span className="live-pulse" /><span className="breadcrumb">SECURITY OPERATIONS <span>/</span> {screen.toUpperCase()}</span></div>
         <div className="top-tools"><label className="search-label"><span className="sr-only">Search identities</span>
           <input aria-label="Search identities" placeholder="Search identities..." value={search} onChange={event => setSearch(event.target.value)} />
         </label><span className="connection online"><i />Local API</span></div>
@@ -479,7 +495,8 @@ export default function App() {
               ["High-risk findings", dashboard.high_risk_findings, `${dashboard.added_permission_count} added grants pending review`],
               ["Pending analyst reviews", dashboard.pending_reviews, `${dashboard.baseline_coverage_percent}% baseline coverage`],
             ].map(([label, value, caption], index) => <section key={String(label)} className={`metric metric-${index}`}>
-              <p>{label}</p><strong>{value}</strong><small>{caption}</small></section>)}
+              <div className="metric-top"><p>{label}</p><span className="metric-signal" aria-hidden="true" /></div>
+              <strong>{value}</strong><small>{caption}</small></section>)}
           </div>
           <div className="grid-two">
             <section className="panel"><div className="section-head"><div><p className="eyebrow">REVIEW QUEUE</p><h2>Recent permission drift</h2></div>

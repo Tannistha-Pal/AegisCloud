@@ -1,0 +1,136 @@
+{
+  "planHash": "188583a39b8eceae2a0c336c1661ab6eee20357c5187b244c3851e0628517e0e",
+  "phase": "standalone",
+  "recordedAtUtc": "2026-12-15T18:18:56.9310650Z",
+  "retryCount": 3,
+  "resetBaseline": false,
+  "complete": true,
+  "result": {
+    "setupSucceeded": true,
+    "setupDurationMs": 0,
+    "setupFailureOutput": null,
+    "assertions": [
+      {
+        "name": "frontend-build",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "\r\n\u003E aegiscloud-ui@1.0.0 build\r\n\u003E tsc --noEmit \u0026\u0026 vite build\r\n\r\n\u001B[36mvite v7.3.8 \u001B[32mbuilding client environment for production...\u001B[36m\u001B[39m\r\ntransforming...\r\n\u001B[32m\u2713\u001B[39m 35 modules transformed.\r\nrendering chunks...\r\ncomputing gzip size...\r\n\u001B[2mdist/\u001B[22m\u001B[32mindex.html                                                   \u001B[39m\u001B[1m\u001B[2m  0.46 kB\u001B[22m\u001B[1m\u001B[22m\u001B[2m \u2502 gzip:  0.30 kB\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-vietnamese-600-normal-BFUgqsz8.woff2            \u001B[39m\u001B[1m\u001B[2m  4.16 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-cyrillic-ext-400-normal-ChfpGzr5.woff           \u001B[39m\u001B[1m\u001B[2m  4.29 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-cyrillic-ext-600-normal-PR76dHFV.woff           \u001B[39m\u001B[1m\u001B[2m  4.33 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-cyrillic-ext-500-normal-BXrH8YSv.woff           \u001B[39m\u001B[1m\u001B[2m  4.33 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/ibm-plex-mono-vietnamese-400-normal-DDuiU_S-.woff     \u001B[39m\u001B[1m\u001B[2m  5.62 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-vietnamese-400-normal-C8xY9-dI.woff             \u001B[39m\u001B[1m\u001B[2m  5.66 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-vietnamese-500-normal-_b1ojCbH.woff             \u001B[39m\u001B[1m\u001B[2m  5.72 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-vietnamese-600-normal-B5MZcNo4.woff             \u001B[39m\u001B[1m\u001B[2m  5.76 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/ibm-plex-mono-cyrillic-ext-400-normal-DMdlQ8Kv.woff   \u001B[39m\u001B[1m\u001B[2m  5.82 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/ibm-plex-mono-vietnamese-400-normal-BulugwFq.woff2    \u001B[39m\u001B[1m\u001B[2m  5.87 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-cyrillic-400-normal-DXusLSnH.woff2              \u001B[39m\u001B[1m\u001B[2m  6.12 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-cyrillic-500-normal-NWpm63d5.woff2              \u001B[39m\u001B[1m\u001B[2m  6.33 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-cyrillic-600-normal-BeW5VFD_.woff2              \u001B[39m\u001B[1m\u001B[2m  6.36 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/ibm-plex-mono-cyrillic-ext-400-normal-xuaO2J-f.woff2  \u001B[39m\u001B[1m\u001B[2m  6.91 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/ibm-plex-mono-cyrillic-400-normal-CEL4l2ZJ.woff       \u001B[39m\u001B[1m\u001B[2m  7.20 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-latin-ext-400-normal-CND6cjiG.woff2             \u001B[39m\u001B[1m\u001B[2m  7.83 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-cyrillic-400-normal-DkrqoNl2.woff               \u001B[39m\u001B[1m\u001B[2m  7.92 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-latin-ext-500-normal-BovoTgeE.woff2             \u001B[39m\u001B[1m\u001B[2m  7.94 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-latin-ext-600-normal-CVFbg5dS.woff2             \u001B[39m\u001B[1m\u001B[2m  8.00 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-cyrillic-500-normal-BboVsk8R.woff               \u001B[39m\u001B[1m\u001B[2m  8.08 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-cyrillic-600-normal-CnEeIcMC.woff               \u001B[39m\u001B[1m\u001B[2m  8.10 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/ibm-plex-mono-cyrillic-400-normal-BSMlKf0J.woff2      \u001B[39m\u001B[1m\u001B[2m  8.36 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/instrument-serif-latin-ext-400-normal-CFCUzsTy.woff   \u001B[39m\u001B[1m\u001B[2m  9.86 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-latin-ext-400-normal-Bz1pQMyt.woff              \u001B[39m\u001B[1m\u001B[2m 10.68 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-latin-ext-500-normal-C9fx-R30.woff              \u001B[39m\u001B[1m\u001B[2m 10.80 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-latin-ext-600-normal-TmIUreF9.woff              \u001B[39m\u001B[1m\u001B[2m 10.87 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/instrument-serif-latin-ext-400-normal-C2je3j2s.woff2  \u001B[39m\u001B[1m\u001B[2m 11.60 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/ibm-plex-mono-latin-ext-400-normal-D3D2R8hC.woff      \u001B[39m\u001B[1m\u001B[2m 11.77 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-latin-400-normal-B40WzpMT.woff2                 \u001B[39m\u001B[1m\u001B[2m 12.96 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/ibm-plex-mono-latin-400-normal-CvHOgSBP.woff          \u001B[39m\u001B[1m\u001B[2m 13.14 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/geist-latin-500-normal-CTWBw9NS.woff2                 \u001B[39m\u001B[1m\u001B[2m 13.30 kB\u001B[22m\u001B[1m\u001B[22m\r\n\u001B[2mdist/\u001B[22m\u001B[32massets/ibm-plex-mono-latin-ext-400\n\u2026[truncated]",
+        "durationMs": 8244
+      },
+      {
+        "name": "tests-pass",
+        "kind": "process",
+        "verificationMethod": "test-results",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 1,
+        "outputSample": "\r\n\u003E aegiscloud-ui@1.0.0 test\r\n\u003E vitest run\r\n\r\nError: EPERM: operation not permitted, open \u0027C:\\Users\\TANNISTHA\\package.json\u0027\r\n    at Object.readFileSync (node:fs:441:20)\r\n    at read (file:///C:/Users/TANNISTHA/OneDrive/Desktop/AegisCloud/frontend/node_modules/vitest/dist/chunks/index.BCY_7LL2.js:564:17)\r\n    at getPackageScopeConfig (file:///C:/Users/TANNISTHA/OneDrive/Desktop/AegisCloud/frontend/node_modules/vitest/dist/chunks/index.BCY_7LL2.js:655:27)\r\n    at packageResolve (file:///C:/Users/TANNISTHA/OneDrive/Desktop/AegisCloud/frontend/node_modules/vitest/dist/chunks/index.BCY_7LL2.js:1805:25)\r\n    at moduleResolve (file:///C:/Users/TANNISTHA/OneDrive/Desktop/AegisCloud/frontend/node_modules/vitest/dist/chunks/index.BCY_7LL2.js:1945:18)\r\n    at _tryModuleResolve (file:///C:/Users/TANNISTHA/OneDrive/Desktop/AegisCloud/frontend/node_modules/vitest/dist/chunks/index.BCY_7LL2.js:1990:12)\r\n    at _resolve$1 (file:///C:/Users/TANNISTHA/OneDrive/Desktop/AegisCloud/frontend/node_modules/vitest/dist/chunks/index.BCY_7LL2.js:2045:16)\r\n    at resolveSync (file:///C:/Users/TANNISTHA/OneDrive/Desktop/AegisCloud/frontend/node_modules/vitest/dist/chunks/index.BCY_7LL2.js:2078:10)\r\n    at resolvePathSync (file:///C:/Users/TANNISTHA/OneDrive/Desktop/AegisCloud/frontend/node_modules/vitest/dist/chunks/index.BCY_7LL2.js:2081:24)\r\n    at _resolve (file:///C:/Users/TANNISTHA/OneDrive/Desktop/AegisCloud/frontend/node_modules/vitest/dist/chunks/index.BCY_7LL2.js:2252:22) {\r\n  errno: -4048,\r\n  code: \u0027EPERM\u0027,\r\n  syscall: \u0027open\u0027,\r\n  path: \u0027C:\\\\Users\\\\TANNISTHA\\\\package.json\u0027\r\n}\r\n MISSING DEPENDENCY  Cannot find dependency \u0027jsdom\u0027\r\n\r\n\r\n RUN  v4.1.12 C:/Users/TANNISTHA/OneDrive/Desktop/AegisCloud/frontend\r\n\r\n\r\n Test Files  4 passed (4)\r\n      Tests  14 passed (14)\r\n   Start at  23:47:57\r\n   Duration  49.23s (transform 768ms, setup 4.81s, import 2.62s, tests 8.39s, environment 30.07s)\r\n\r\n",
+        "durationMs": 53230,
+        "testResults": {
+          "testFramework": "vitest",
+          "runnerDetectedFrom": "package_json",
+          "testsTotal": 14,
+          "testsPassed": 14,
+          "testsFailed": 0,
+          "testsSkipped": 0,
+          "parseFailed": false
+        }
+      },
+      {
+        "name": "home-route-200",
+        "kind": "http-probe",
+        "verificationMethod": "http-status",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": null,
+        "outputSample": "HTTP 200\n\u003C!doctype html\u003E\n\u003Chtml lang=\u0022en\u0022\u003E\n  \u003Chead\u003E\n    \u003Cscript type=\u0022module\u0022\u003Eimport { injectIntoGlobalHook } from \u0022/@react-refresh\u0022;\ninjectIntoGlobalHook(window);\nwindow.$RefreshReg$ = () =\u003E {};\nwindow.$RefreshSig$ = () =\u003E (type) =\u003E type;\u003C/script\u003E\n\n    \u003Cscript type=\u0022module\u0022 src=\u0022/@vite/client\u0022\u003E\u003C/script\u003E\n\n    \u003Cmeta charset=\u0022UTF-8\u0022 /\u003E\n    \u003Cmeta name=\u0022viewport\u0022 content=\u0022width=device-width, initial-scale=1.0\u0022 /\u003E\n    \u003Cmeta name=\u0022theme-color\u0022 content=\u0022#06111f\u0022 /\u003E\n    \u003Ctitle\u003EAegisCloud | Cloud Identity Security\u003C/title\u003E\n  \u003C/head\u003E\n  \u003Cbody\u003E\u003Cdiv id=\u0022root\u0022\u003E\u003C/div\u003E\u003Cscript type=\u0022module\u0022 src=\u0022/src/main.tsx\u0022\u003E\u003C/script\u003E\u003C/body\u003E\n\u003C/html\u003E\n\n--- server output ---\n\r\n\u003E aegiscloud-ui@1.0.0 dev\r\n\u003E vite --host 127.0.0.1 --port 5173 --strictPort --port 5174\r\n\r\n\r\n  \u001B[32m\u001B[1mVITE\u001B[22m v7.3.8\u001B[39m  \u001B[2mready in \u001B[0m\u001B[1m1671\u001B[22m\u001B[2m\u001B[0m ms\u001B[22m\r\n\r\n  \u001B[32m\u279C\u001B[39m  \u001B[1mLocal\u001B[22m:   \u001B[36mhttp://127.0.0.1:\u001B[1m5174\u001B[22m/\u001B[39m\r\n",
+        "durationMs": 10555
+      }
+    ],
+    "executions": [
+      {
+        "source": "frontend-build",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "args": [
+          "run",
+          "build"
+        ],
+        "cwd": "C:\\Users\\TANNISTHA\\OneDrive\\Desktop\\AegisCloud\\frontend",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "nodeVersion": "v22.18.0",
+        "packageManager": "npm",
+        "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "packageManagerVersion": "10.9.3",
+        "cleanup": {
+          "RootProcessId": 23840,
+          "Completed": true,
+          "ProcessesObserved": 14,
+          "ProcessesTerminated": 1,
+          "Failure": null
+        }
+      },
+      {
+        "source": "tests-pass",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "args": [
+          "test"
+        ],
+        "cwd": "C:\\Users\\TANNISTHA\\OneDrive\\Desktop\\AegisCloud\\frontend",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "nodeVersion": "v22.18.0",
+        "packageManager": "npm",
+        "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "packageManagerVersion": "10.9.3",
+        "cleanup": {
+          "RootProcessId": 13980,
+          "Completed": true,
+          "ProcessesObserved": 12,
+          "ProcessesTerminated": 1,
+          "Failure": null
+        }
+      },
+      {
+        "source": "home-route-200",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "args": [
+          "run",
+          "dev",
+          "--",
+          "--port",
+          "5174"
+        ],
+        "cwd": "C:\\Users\\TANNISTHA\\OneDrive\\Desktop\\AegisCloud\\frontend",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "nodeVersion": "v22.18.0",
+        "packageManager": "npm",
+        "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "packageManagerVersion": "10.9.3",
+        "cleanup": {
+          "RootProcessId": 12376,
+          "Completed": true,
+          "ProcessesObserved": 12,
+          "ProcessesTerminated": 6,
+          "Failure": null
+        }
+      }
+    ]
+  }
+}
