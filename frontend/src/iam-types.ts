@@ -138,7 +138,7 @@ export type AWSStatus = {
 export type AWSCollection = {
   id: string;
   source: "aws-collected" | "mocked" | "synthetic";
-  status: "running" | "success" | "partial" | "failed";
+  status: "running" | "complete" | "success" | "partial" | "failed";
   account_id: string | null;
   region: string;
   started_at: string;
@@ -147,6 +147,32 @@ export type AWSCollection = {
   policies_collected: number;
   failure_count: number;
   errors: unknown[];
+  policy_versions_collected: number;
+};
+
+export type AWSPolicyVersion = {
+  id: string;
+  role_arn: string;
+  policy_name: string;
+  policy_arn: string;
+  version_id: string;
+  is_default: boolean;
+  create_date: string | null;
+  document: Record<string, unknown>;
+  document_hash: string;
+  collected_at: string;
+};
+
+export type AWSRole = {
+  name: string;
+  arn: string | null;
+  role_id: string | null;
+  path: string | null;
+  create_date: string | null;
+  description: string | null;
+  max_session_duration: number | null;
+  permissions_boundary: unknown | null;
+  tags: unknown[];
 };
 
 export type TrustPrincipal = {
@@ -175,16 +201,19 @@ export type TrustDriftFinding = {
   explanation: string;
   potential_security_impact: string;
   recommended_remediation: string;
-  source: "synthetic" | "mocked" | "aws-collected";
+  source: "synthetic" | "mocked" | "aws-collected" | "operator-supplied";
   related_cloudtrail: {
     event_id: string;
     event_name: string;
-    event_time: string;
+    event_time: string | null;
     actor_arn: string | null;
     source_ip: string | null;
     match_type: string;
     confidence: string;
     explanation: string;
+    validation_status: "complete" | "incomplete";
+    missing_fields: string[];
+    warnings: string[];
   }[];
 };
 
@@ -192,8 +221,12 @@ export type TrustComparison = {
   identity_id: string;
   identity_name: string;
   baseline_required: boolean;
-  previous: { snapshot_id: string; trust_policy: Record<string, unknown>; source: string } | null;
-  current: { snapshot_id: string; trust_policy: Record<string, unknown>; source: string } | null;
+  previous: {
+    snapshot_id: string; trust_policy: Record<string, unknown>; source: string; warnings?: string[];
+  } | null;
+  current: {
+    snapshot_id: string; trust_policy: Record<string, unknown>; source: string; warnings?: string[];
+  } | null;
   comparison: {
     drift_category: string;
     added_principals: TrustPrincipal[];
@@ -204,6 +237,8 @@ export type TrustComparison = {
     explanation: string;
     potential_security_impact: string;
     recommended_remediation: string;
+    warnings?: string[];
+    unsupported_constructs_changed?: boolean;
   } | null;
 };
 
@@ -221,4 +256,7 @@ export type CloudTrailEvent = {
   policy_information: Record<string, unknown>;
   source: "CLOUDTRAIL-UPLOAD";
   imported_at: string;
+  validation_status: "complete" | "incomplete";
+  missing_fields: string[];
+  warnings: string[];
 };

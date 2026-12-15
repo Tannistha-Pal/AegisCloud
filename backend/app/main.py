@@ -20,13 +20,18 @@ from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
 from .db import (
-    AuditLog, AWSCollectionRun, AWSConnection, CloudTrailEvent, Detection, DriftFinding, Event,
+    AuditLog, AWSCollectionRun, AWSConnection, AWSManagedPolicyVersion, CloudTrailEvent,
+    Detection, DriftFinding, Event,
     FindingCloudTrailCorrelation, Identity, Incident, PolicyBaseline, PolicySnapshot,
     ResponseAction, ROOT, Setting, TrustDriftFinding, TrustPolicyBaseline, TrustPolicySnapshot,
     database, iso_utc, utcnow,
 )
 from .aws_collector import AWSCollectionError, AWSIAMCollector, validate_connection
-from .aws_integration import persist_cloudtrail_event, persist_role_collection
+from .aws_integration import (
+    correlate_finding,
+    persist_cloudtrail_event,
+    persist_role_collection,
+)
 from .cloudtrail import PRIORITY_EVENTS, extract_cloudtrail_event, parse_cloudtrail_json
 from .trust_policy import TrustPolicyError, compare_trust_policies, normalize_trust_policy, trust_document_hash
 from .detectors import ModelRegistry
@@ -50,6 +55,18 @@ LOCAL_ORIGINS = {
     "http://127.0.0.1:5174", "http://localhost:5174",
     "http://127.0.0.1:8000", "http://localhost:8000",
 }
+
+
+def _spreadsheet_safe_csv_value(value):
+    if not isinstance(value, str):
+        return value
+    formula_candidate = value.lstrip(" \t\r\n\v\f\ufeff")
+    if (
+        value.startswith(("\t", "\r", "\n", "\v", "\f"))
+        or formula_candidate.startswith(("=", "+", "-", "@"))
+    ):
+        return f"'{value}"
+    return value
 
 
 class BodyLimit:
@@ -125,7 +142,7 @@ def create_app(database_url=None, seed=None):
     app = FastAPI(
         title="AegisCloud Local IAM Drift",
         version="2.0.0",
-        description="Synthetic-first, local IAM policy baseline and drift review. AWS collection is pending.",
+        description="Loopback-only IAM policy and trust drift review with optional read-only AWS collection.",
         lifespan=lifespan,
     )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
@@ -324,6 +341,17 @@ def create_app(database_url=None, seed=None):
                 "live_aws_test": result["status"] == "connected",
             }
 
+    @app.get("/api/aws/roles")
+    def aws_roles():
+        with sessions() as session:
+            connection = session.get(AWSConnection, "aws-default")
+            region = connection.region if connection else os.getenv("AWS_REGION") or "us-east-1"
+            profile_name = connection.profile_name if connection else None
+            try:
+                return AWSIAMCollector(region=region, profile_name=profile_name).list_roles()
+            except AWSCollectionError as exc:
+                raise HTTPException(502, str(exc)) from exc
+
     @app.post("/api/aws/collect")
     def aws_collect(body: AWSCollectionRequest):
         with sessions() as session:
@@ -353,9 +381,13 @@ def create_app(database_url=None, seed=None):
                 run.policies_collected = result["policies_collected"]
                 run.failure_count = result["failure_count"]
                 run.errors = result["errors"]
-                run.status = "success" if not result["failure_count"] else "partial"
+                run.status = "complete" if not result["failure_count"] else "partial"
                 run.finished_at = utcnow()
-                run.data = {"role_name": body.role_name, "role_results": role_results}
+                run.data = {
+                    "role_name": body.role_name,
+                    "role_results": role_results,
+                    "policy_versions_collected": result["policy_versions_collected"],
+                }
                 if not connection:
                     connection = AWSConnection(
                         id="aws-default",
@@ -374,7 +406,7 @@ def create_app(database_url=None, seed=None):
             except Exception as exc:
                 run.status = "failed"
                 run.finished_at = utcnow()
-                error = str(exc) if isinstance(exc, AWSCollectionError) else f"{type(exc).__name__}: {exc}"
+                error = str(exc) if isinstance(exc, AWSCollectionError) else "AWS collection failed unexpectedly."
                 run.errors = [{"error": error}]
                 run.failure_count = 1
                 if not connection:
@@ -430,6 +462,7 @@ def create_app(database_url=None, seed=None):
                     "policies_collected": row.policies_collected,
                     "failure_count": row.failure_count,
                     "errors": row.errors,
+                    "policy_versions_collected": row.data.get("policy_versions_collected", 0),
                 } for row in rows],
                 "total": total,
                 "page": page,
@@ -440,7 +473,7 @@ def create_app(database_url=None, seed=None):
     def aws_latest_collection():
         with sessions() as session:
             row = session.scalar(select(AWSCollectionRun).where(
-                AWSCollectionRun.status.in_(["success", "partial"])
+                AWSCollectionRun.status.in_(["complete", "success", "partial"])
             ).order_by(AWSCollectionRun.finished_at.desc()).limit(1))
             if not row:
                 raise HTTPException(404, "No successful AWS collection is recorded")
@@ -472,6 +505,36 @@ def create_app(database_url=None, seed=None):
                 "failure_count": row.failure_count,
                 "errors": row.errors,
                 "data": row.data,
+            }
+
+    @app.get("/api/aws/collections/{run_id}/policy-versions")
+    def aws_collection_policy_versions(run_id: str):
+        with sessions() as session:
+            if not session.get(AWSCollectionRun, run_id):
+                raise HTTPException(404, "AWS collection run not found")
+            rows = list(session.scalars(
+                select(AWSManagedPolicyVersion)
+                .where(AWSManagedPolicyVersion.collection_run_id == run_id)
+                .order_by(
+                    AWSManagedPolicyVersion.role_arn,
+                    AWSManagedPolicyVersion.policy_arn,
+                    AWSManagedPolicyVersion.version_id,
+                )
+            ))
+            return {
+                "items": [{
+                    "id": row.id,
+                    "role_arn": row.role_arn,
+                    "policy_name": row.policy_name,
+                    "policy_arn": row.policy_arn,
+                    "version_id": row.version_id,
+                    "is_default": row.is_default,
+                    "create_date": iso_utc(row.create_date) if row.create_date else None,
+                    "document": row.document,
+                    "document_hash": row.document_hash,
+                    "collected_at": iso_utc(row.collected_at),
+                } for row in rows],
+                "total": len(rows),
             }
 
     @app.get("/api/identities")
@@ -597,6 +660,7 @@ def create_app(database_url=None, seed=None):
                     )
                     session.add(finding)
                     session.flush()
+                    correlate_finding(session, finding, "permission")
                     finding_value = finding_dict(session, finding)
             audit(session, "iam.policy_snapshot", {
                 "identity_id": item_id, "snapshot_id": snapshot.id,
@@ -683,12 +747,19 @@ def create_app(database_url=None, seed=None):
                 {
                     "event_id": event_by_id[correlation.cloudtrail_event_id].id,
                     "event_name": event_by_id[correlation.cloudtrail_event_id].event_name,
-                    "event_time": iso_utc(event_by_id[correlation.cloudtrail_event_id].event_time),
+                    "event_time": (
+                        iso_utc(event_by_id[correlation.cloudtrail_event_id].event_time)
+                        if event_by_id[correlation.cloudtrail_event_id].event_time
+                        else None
+                    ),
                     "actor_arn": event_by_id[correlation.cloudtrail_event_id].actor_arn,
                     "source_ip": event_by_id[correlation.cloudtrail_event_id].source_ip,
                     "match_type": correlation.match_type,
                     "confidence": correlation.confidence,
                     "explanation": correlation.explanation,
+                    "validation_status": event_by_id[correlation.cloudtrail_event_id].validation_status,
+                    "missing_fields": event_by_id[correlation.cloudtrail_event_id].missing_fields,
+                    "warnings": event_by_id[correlation.cloudtrail_event_id].warnings,
                 } for correlation in correlations if correlation.cloudtrail_event_id in event_by_id
             ],
         }
@@ -742,6 +813,7 @@ def create_app(database_url=None, seed=None):
                     )
                     session.add(finding)
                     session.flush()
+                    correlate_finding(session, finding, "trust")
                     finding_value = trust_finding_dict(session, finding)
             audit(session, "iam.trust_snapshot", {
                 "identity_id": item_id,
@@ -813,23 +885,35 @@ def create_app(database_url=None, seed=None):
                 select(TrustPolicySnapshot).where(TrustPolicySnapshot.identity_id == item_id)
                 .order_by(TrustPolicySnapshot.created_at.desc(), TrustPolicySnapshot.id.desc()).limit(1)
             )
+            previous = session.get(TrustPolicySnapshot, baseline.snapshot_id) if baseline else None
+            previous_value = {
+                "snapshot_id": previous.id,
+                "trust_policy": previous.trust_policy,
+                "source": previous.source,
+                "warnings": previous.warnings,
+            } if previous else None
+            current_value = {
+                "snapshot_id": current.id,
+                "trust_policy": current.trust_policy,
+                "source": current.source,
+                "warnings": current.warnings,
+            } if current else None
             if not baseline or not current:
                 return {
                     "identity_id": item_id,
                     "identity_name": identity.name,
                     "baseline_required": True,
-                    "previous": None,
-                    "current": None,
+                    "previous": previous_value,
+                    "current": current_value,
                     "comparison": None,
                 }
-            previous = session.get(TrustPolicySnapshot, baseline.snapshot_id)
             comparison = compare_trust_policies(previous.trust_policy, current.trust_policy)
             return {
                 "identity_id": item_id,
                 "identity_name": identity.name,
                 "baseline_required": False,
-                "previous": {"snapshot_id": previous.id, "trust_policy": previous.trust_policy, "source": previous.source},
-                "current": {"snapshot_id": current.id, "trust_policy": current.trust_policy, "source": current.source},
+                "previous": previous_value,
+                "current": current_value,
                 "comparison": comparison,
             }
 
@@ -936,7 +1020,10 @@ def create_app(database_url=None, seed=None):
                     "triggered_rules": json.dumps(value["triggered_rules"]),
                     "reasons": json.dumps(value["reasons"]),
                 }
-                writer.writerow({key: row.get(key, "") for key in writer.fieldnames})
+                writer.writerow({
+                    key: _spreadsheet_safe_csv_value(row.get(key, ""))
+                    for key in writer.fieldnames
+                })
             return Response(
                 output.getvalue(), media_type="text/csv",
                 headers={"Content-Disposition": 'attachment; filename="iam-findings.csv"'},
@@ -1075,7 +1162,7 @@ def create_app(database_url=None, seed=None):
                     "id": row.id,
                     "event_id": row.event_id,
                     "event_name": row.event_name,
-                    "event_time": iso_utc(row.event_time),
+                    "event_time": iso_utc(row.event_time) if row.event_time else None,
                     "actor_arn": row.actor_arn,
                     "actor_type": row.actor_type,
                     "aws_account_id": row.aws_account_id,
@@ -1085,6 +1172,9 @@ def create_app(database_url=None, seed=None):
                     "policy_information": row.policy_information,
                     "source": "CLOUDTRAIL-UPLOAD",
                     "imported_at": iso_utc(row.imported_at),
+                    "validation_status": row.validation_status,
+                    "missing_fields": row.missing_fields,
+                    "warnings": row.warnings,
                 } for row in rows],
                 "total": total,
                 "page": page,
@@ -1104,7 +1194,7 @@ def create_app(database_url=None, seed=None):
                 "id": event.id,
                 "event_id": event.event_id,
                 "event_name": event.event_name,
-                "event_time": iso_utc(event.event_time),
+                "event_time": iso_utc(event.event_time) if event.event_time else None,
                 "actor_arn": event.actor_arn,
                 "actor_type": event.actor_type,
                 "aws_account_id": event.aws_account_id,
@@ -1115,6 +1205,9 @@ def create_app(database_url=None, seed=None):
                 "raw_event": event.raw_event,
                 "source": "CLOUDTRAIL-UPLOAD",
                 "imported_at": iso_utc(event.imported_at),
+                "validation_status": event.validation_status,
+                "missing_fields": event.missing_fields,
+                "warnings": event.warnings,
                 "correlations": [{
                     "finding_id": correlation.finding_id,
                     "trust_finding_id": correlation.trust_finding_id,
@@ -1148,11 +1241,18 @@ def create_app(database_url=None, seed=None):
                     "event": {
                         "id": event_by_id[correlation.cloudtrail_event_id].id,
                         "event_name": event_by_id[correlation.cloudtrail_event_id].event_name,
-                        "event_time": iso_utc(event_by_id[correlation.cloudtrail_event_id].event_time),
+                        "event_time": (
+                            iso_utc(event_by_id[correlation.cloudtrail_event_id].event_time)
+                            if event_by_id[correlation.cloudtrail_event_id].event_time
+                            else None
+                        ),
                         "target_resource": event_by_id[correlation.cloudtrail_event_id].target_resource,
                         "actor_arn": event_by_id[correlation.cloudtrail_event_id].actor_arn,
                         "source_ip": event_by_id[correlation.cloudtrail_event_id].source_ip,
                         "source": "CLOUDTRAIL-UPLOAD",
+                        "validation_status": event_by_id[correlation.cloudtrail_event_id].validation_status,
+                        "missing_fields": event_by_id[correlation.cloudtrail_event_id].missing_fields,
+                        "warnings": event_by_id[correlation.cloudtrail_event_id].warnings,
                     },
                     "match_type": correlation.match_type,
                     "confidence": correlation.confidence,

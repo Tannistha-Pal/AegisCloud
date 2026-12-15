@@ -20,12 +20,16 @@ def _string_list(value):
     return []
 
 
+def _is_string_list(value):
+    return isinstance(value, str) or (
+        isinstance(value, list) and bool(value) and all(isinstance(item, str) for item in value)
+    )
+
+
 def normalize_trust_policy(document):
     if not isinstance(document, dict):
         raise TrustPolicyError("Trust policy must be a JSON object")
     unsupported = set(document) - {"Version", "Id", "Statement"}
-    if unsupported:
-        raise TrustPolicyError("Unsupported top-level trust-policy field(s): " + ", ".join(sorted(unsupported)))
     statements = document.get("Statement")
     if isinstance(statements, dict):
         statements = [statements]
@@ -37,8 +41,18 @@ def normalize_trust_policy(document):
     principals = set()
     statements_out = []
     warnings = []
+    unsupported_constructs = []
     actions = set()
     conditions = []
+
+    if unsupported:
+        fields = sorted(unsupported)
+        warnings.append("Unsupported top-level trust-policy field(s) preserved: " + ", ".join(fields))
+        unsupported_constructs.append({
+            "context": "document",
+            "fields": fields,
+            "values": {field: document[field] for field in fields},
+        })
 
     for index, statement in enumerate(statements, 1):
         if not isinstance(statement, dict):
@@ -47,40 +61,78 @@ def normalize_trust_policy(document):
         unsupported_fields = set(statement) - allowed
         if unsupported_fields:
             warnings.append(f"Statement {index}: unsupported construct(s): {', '.join(sorted(unsupported_fields))}")
-            continue
         if "NotPrincipal" in statement or "NotAction" in statement:
             warnings.append(
                 f"Statement {index}: NotPrincipal/NotAction is preserved but not safely expanded by drift normalization."
             )
+            unsupported_fields.update({"NotPrincipal", "NotAction"} & set(statement))
         if statement.get("Effect") != "Allow":
+            warnings.append(
+                f"Statement {index}: non-Allow Effect is preserved but not interpreted for trust expansion."
+            )
+            unsupported_fields.add("Effect")
+            unsupported_constructs.append({
+                "context": "statement",
+                "fields": sorted(unsupported_fields),
+                "statement": statement,
+            })
+            statements_out.append({
+                "sid": statement.get("Sid"),
+                "effect": statement.get("Effect"),
+                "unsupported_fields": {
+                    field: statement[field] for field in sorted(unsupported_fields) if field in statement
+                },
+                "raw_statement": statement,
+            })
             continue
 
         principal = statement.get("Principal")
         if principal is None:
             warnings.append(f"Statement {index}: no Principal is present.")
+            unsupported_fields.add("Principal")
         elif isinstance(principal, str):
             principal_values = [principal]
         elif isinstance(principal, dict):
             principal_values = []
             for principal_type, values in principal.items():
+                if not _is_string_list(values):
+                    warnings.append(
+                        f"Statement {index}: unsupported value for Principal type {principal_type}."
+                    )
+                    unsupported_fields.add("Principal")
                 for value in _string_list(values):
                     principal_values.append(f"{principal_type}:{value}")
         else:
             warnings.append(f"Statement {index}: unsupported Principal construct was preserved.")
+            unsupported_fields.add("Principal")
             principal_values = []
 
         for value in principal_values:
             principals.add(value)
 
-        statement_actions = _string_list(statement.get("Action"))
+        raw_actions = statement.get("Action")
+        if "Action" not in statement and "NotAction" not in statement:
+            warnings.append(f"Statement {index}: Action is missing.")
+            unsupported_fields.add("Action")
+        elif "Action" in statement and not _is_string_list(raw_actions):
+            warnings.append(f"Statement {index}: unsupported Action value was preserved.")
+            unsupported_fields.add("Action")
+        statement_actions = _string_list(raw_actions)
         actions.update(action.lower() for action in statement_actions)
         condition = statement.get("Condition")
         if condition is not None:
             if not isinstance(condition, dict):
                 warnings.append(f"Statement {index}: Condition is not a JSON object.")
+                unsupported_fields.add("Condition")
             else:
                 conditions.append({"sid": statement.get("Sid"), "condition": condition})
 
+        if unsupported_fields:
+            unsupported_constructs.append({
+                "context": "statement",
+                "fields": sorted(unsupported_fields),
+                "statement": statement,
+            })
         statements_out.append({
             "sid": statement.get("Sid"),
             "effect": statement.get("Effect"),
@@ -89,6 +141,9 @@ def normalize_trust_policy(document):
             "not_principal": statement.get("NotPrincipal"),
             "not_action": statement.get("NotAction"),
             "condition": condition,
+            "unsupported_fields": {
+                field: statement[field] for field in sorted(unsupported_fields) if field in statement
+            },
         })
 
     return {
@@ -97,6 +152,7 @@ def normalize_trust_policy(document):
         "conditions": conditions,
         "statements": statements_out,
         "warnings": sorted(set(warnings)),
+        "unsupported_constructs": sorted(unsupported_constructs, key=_canonical),
     }
 
 
@@ -167,11 +223,54 @@ def compare_trust_policies(previous_document, current_document):
     if previous_conditions != current_conditions:
         points += 15
         rules.append("TRUST-CONDITION-CHANGED")
-    if previous["warnings"] or current["warnings"]:
+    unsupported_changed = (
+        _canonical(previous["unsupported_constructs"])
+        != _canonical(current["unsupported_constructs"])
+    )
+    if unsupported_changed:
         rules.append("TRUST-UNSUPPORTED-CONSTRUCT")
 
     score = min(points, 100)
     level = "critical" if score >= 85 else "high" if score >= 60 else "medium" if score >= 30 else "low"
+    explanations = []
+    if added or removed:
+        explanations.append(
+            f"The trust policy changed across {len(added)} added and {len(removed)} removed normalized principals."
+        )
+    if unsupported_changed:
+        explanations.append(
+            "An unsupported trust-policy construct changed. Its exact value is preserved, "
+            "but its authorization semantics were not evaluated."
+        )
+    if rules and not (added or removed or unsupported_changed):
+        explanations.append("Trust-policy action or condition changes were detected; review the triggered rules.")
+    if not explanations:
+        explanations.append("No normalized trust-policy drift was detected.")
+
+    impact = []
+    if unsupported_changed:
+        impact.append(
+            "An unsupported trust-policy construct changed; manually assess its effect because its semantics "
+            "were not evaluated."
+        )
+    if added or wildcard_added:
+        impact.append("Additional assumption paths may broaden who or what can obtain the role's permissions.")
+    elif removed and not unsupported_changed:
+        impact.append("Trust relationship changes may reduce or alter approved assumption paths.")
+
+    remediation = []
+    if unsupported_changed:
+        remediation.append(
+            "Review the exact unsupported construct in both preserved policy documents before approving the change."
+        )
+    if added or removed or (rules and not unsupported_changed):
+        remediation.append(
+            "Review the exact principal and condition changes, remove unintended wildcard or external trust, "
+            "and retain only explicitly required accounts and services."
+        )
+    if not remediation:
+        remediation.append("No action is required unless the trust policy changes.")
+
     return {
         "drift_category": "trust-policy-drift" if (added or removed or rules) else "none",
         "previous_value": previous_document,
@@ -181,20 +280,11 @@ def compare_trust_policies(previous_document, current_document):
         "triggered_rules": sorted(set(rules)),
         "risk_score": score,
         "risk_level": level,
-        "explanation": (
-            f"The trust policy changed across {len(added)} added and {len(removed)} removed normalized principals."
-            if (added or removed or previous["warnings"] or current["warnings"])
-            else "No normalized trust-principal or condition drift was detected."
-        ),
-        "potential_security_impact": (
-            "Additional assumption paths may broaden who or what can obtain the role's permissions."
-            if added or wildcard_added
-            else "Trust relationship changes may reduce or alter approved assumption paths."
-        ),
-        "recommended_remediation": (
-            "Review the exact principal and condition changes, remove unintended wildcard or external trust, "
-            "and retain only explicitly required accounts and services."
-        ),
+        "explanation": " ".join(explanations),
+        "potential_security_impact": " ".join(impact) or "No trust relationship change was detected.",
+        "recommended_remediation": " ".join(remediation),
+        "warnings": sorted(set(previous["warnings"] + current["warnings"])),
+        "unsupported_constructs_changed": unsupported_changed,
         "previous_normalized": previous,
         "current_normalized": current,
     }

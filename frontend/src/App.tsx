@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "./api";
 import type {
-  AWSCollection, AWSStatus, CloudTrailEvent, DemoScenario, DriftComparison, DriftFinding,
-  IAMDashboard, IAMIdentity, IAMPage, PermissionGrant, PolicySnapshot, TrustComparison, TrustDriftFinding,
+  AWSCollection, AWSPolicyVersion, AWSStatus, CloudTrailEvent, DemoScenario, DriftComparison, DriftFinding,
+  AWSRole, IAMDashboard, IAMIdentity, IAMPage, PermissionGrant, PolicySnapshot, TrustComparison, TrustDriftFinding,
 } from "./iam-types";
 
 type Screen = "Overview" | "Identity inventory" | "Drift findings" | "AWS integration" | "Trust drift" | "CloudTrail" | "Demonstrations";
@@ -41,6 +41,10 @@ export default function App() {
   const [scenarioRun, setScenarioRun] = useState<ScenarioRun | null>(null);
   const [awsStatus, setAWSStatus] = useState<AWSStatus>(emptyAWSStatus);
   const [awsCollections, setAWSCollections] = useState<IAMPage<AWSCollection>>(emptyPage());
+  const [awsPolicyVersions, setAWSPolicyVersions] = useState<AWSPolicyVersion[]>([]);
+  const [selectedAWSRun, setSelectedAWSRun] = useState("");
+  const [awsRoles, setAWSRoles] = useState<AWSRole[]>([]);
+  const [selectedAWSRole, setSelectedAWSRole] = useState("");
   const [trustFindings, setTrustFindings] = useState<IAMPage<TrustDriftFinding>>(emptyPage());
   const [trustComparison, setTrustComparison] = useState<TrustComparison | null>(null);
   const [cloudTrailEvents, setCloudTrailEvents] = useState<IAMPage<CloudTrailEvent>>(emptyPage());
@@ -53,6 +57,8 @@ export default function App() {
   const [statusFilter, setStatusFilter] = useState("");
   const [policyText, setPolicyText] = useState("");
   const [baselineNote, setBaselineNote] = useState("");
+  const [trustPolicyText, setTrustPolicyText] = useState("{}");
+  const [trustBaselineNote, setTrustBaselineNote] = useState("");
   const [newIdentityName, setNewIdentityName] = useState("");
   const [newIdentityType, setNewIdentityType] = useState("workload");
   const [newIdentityEnvironment, setNewIdentityEnvironment] = useState("development");
@@ -63,6 +69,7 @@ export default function App() {
   const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
+    let awsRoleError = "";
     try {
       const [summary, inventory, drift, demo] = await Promise.all([
         api<IAMDashboard>("/dashboard"),
@@ -84,6 +91,15 @@ export default function App() {
       setAWSRegion(statusValue.region);
       setAWSProfile(statusValue.profile_name || "");
       setAWSCollections(collectionsValue);
+      if (statusValue.status === "connected") {
+        const rolesValue = await api<{ roles: AWSRole[] }>("/aws/roles").catch(reason => {
+          awsRoleError = `AWS role enumeration failed. ${errorMessage(reason)}`;
+          return { roles: [] };
+        });
+        setAWSRoles(rolesValue.roles);
+      } else {
+        setAWSRoles([]);
+      }
       setTrustFindings(trustValue);
       setCloudTrailEvents(trailValue);
       if (selected) {
@@ -97,7 +113,7 @@ export default function App() {
           setTrustComparison(comparison);
         }
       }
-      setError("");
+      setError(awsRoleError);
     } catch (reason) {
       setError(`Local API unavailable. ${errorMessage(reason)}`);
     } finally {
@@ -187,6 +203,8 @@ export default function App() {
       ).catch(() => null);
       setSelected(detail);
       setTrustComparison(comparison);
+      setTrustPolicyText(JSON.stringify(comparison?.current?.trust_policy ?? {}, null, 2));
+      setTrustBaselineNote("");
       setPolicyText(JSON.stringify(detail.latest_snapshot?.policy_document ?? {}, null, 2));
       setBaselineNote("");
       setScreen("Identity inventory");
@@ -201,6 +219,55 @@ export default function App() {
       });
       setNotice(result.message);
       setBaselineNote("");
+      await load();
+    });
+  }
+
+  async function captureTrustBaseline() {
+    if (!selected) return;
+    await perform(async () => {
+      const result = await api<{ message: string }>(
+        `/trust/identities/${encodeURIComponent(selected.id)}/baseline`,
+        { method: "POST", body: JSON.stringify({ note: trustBaselineNote }) },
+      );
+      setTrustBaselineNote("");
+      setNotice(`${result.message} No AWS trust policy was changed.`);
+      await load();
+    });
+  }
+
+  async function submitTrustSnapshot() {
+    if (!selected) return;
+    let document: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(trustPolicyText);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        setError("Trust policy must be a JSON object.");
+        return;
+      }
+      document = parsed as Record<string, unknown>;
+    } catch {
+      setError("Trust policy editor contains invalid JSON. Correct it before saving.");
+      return;
+    }
+    await perform(async () => {
+      const result = await api<{
+        snapshot: { trust_policy: Record<string, unknown>; warnings: string[] };
+        baseline_required: boolean;
+        finding: TrustDriftFinding | null;
+      }>(`/trust/identities/${encodeURIComponent(selected.id)}/snapshots`, {
+        method: "POST",
+        body: JSON.stringify({
+          trust_policy: document,
+          source: "operator-supplied",
+          label: "Operator-supplied trust policy",
+        }),
+      });
+      setTrustPolicyText(JSON.stringify(result.snapshot.trust_policy, null, 2));
+      setNotice(
+        `Operator-supplied trust snapshot saved.${result.finding ? ` Trust finding ${result.finding.id} created.` : ""}` +
+        (result.baseline_required ? " Capture a trust baseline to begin comparison." : " No AWS trust policy was changed."),
+      );
       await load();
     });
   }
@@ -259,11 +326,25 @@ export default function App() {
 
   async function collectAWS() {
     await perform(async () => {
-      const result = await api<AWSCollection & { data?: unknown }>("/aws/collect", { method: "POST", body: "{}" });
+      const result = await api<AWSCollection & { data?: unknown }>("/aws/collect", {
+        method: "POST",
+        body: JSON.stringify({ role_name: selectedAWSRole || null }),
+      });
       setNotice(result.status === "failed"
         ? `AWS collection failed. ${result.errors.map(error => String(error)).join(", ")}`
         : `AWS collection ${result.status}: ${result.identities_discovered} roles and ${result.policies_collected} policies processed. Source: AWS-COLLECTED.`);
       await load();
+    });
+  }
+
+  async function viewPolicyVersions(runId: string) {
+    await perform(async () => {
+      const result = await api<{ items: AWSPolicyVersion[] }>(
+        `/aws/collections/${encodeURIComponent(runId)}/policy-versions`,
+      );
+      setSelectedAWSRun(runId);
+      setAWSPolicyVersions(result.items);
+      setNotice(`${result.items.length} managed policy versions retained for collection ${runId}.`);
     });
   }
 
@@ -275,12 +356,22 @@ export default function App() {
     await perform(async () => {
       const form = new FormData();
       form.append("file", cloudTrailFile);
-      const result = await api<{ accepted: number; duplicates: number; invalid: number; source: string }>("/cloudtrail/upload", {
+      const result = await api<{
+        accepted: number; duplicates: number; invalid: number; source: string; errors: unknown[];
+      }>("/cloudtrail/upload", {
         method: "POST",
         body: form,
       });
       setCloudTrailFile(null);
-      setNotice(`${result.accepted} CloudTrail events accepted, ${result.duplicates} duplicates, ${result.invalid} invalid. Source: CLOUDTRAIL-UPLOAD.`);
+      const firstError = result.errors[0];
+      const firstErrorText = typeof firstError === "object" && firstError !== null && "error" in firstError
+        ? String(firstError.error)
+        : String(firstError ?? "unknown");
+      setNotice(
+        `${result.accepted} CloudTrail events accepted, ${result.duplicates} duplicates, ${result.invalid} invalid. ` +
+        (result.invalid ? `First error: ${firstErrorText}. ` : "") +
+        "Source: CLOUDTRAIL-UPLOAD.",
+      );
       await load();
     });
   }
@@ -339,6 +430,11 @@ export default function App() {
     </tr>
   ));
   const baselineComparison = selected?.baseline_comparison;
+  const trustWarnings = [...new Set([
+    ...(trustComparison?.previous?.warnings ?? []),
+    ...(trustComparison?.current?.warnings ?? []),
+    ...(trustComparison?.comparison?.warnings ?? []),
+  ])];
 
   return <div className="app-shell">
     <aside className="sidebar">
@@ -506,6 +602,40 @@ export default function App() {
                   <p><strong>Remediation:</strong> {trustComparison.comparison.recommended_remediation}</p>
                   <p><strong>Triggered rules:</strong> {trustComparison.comparison.triggered_rules.join(", ")}</p>
                 </>}
+              {trustWarnings.length > 0 && <div role="note" className="warning">
+                <strong>Unsupported constructs preserved, not interpreted:</strong>
+                <ul>{trustWarnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
+              </div>}
+              {trustComparison.current && <p>
+                Current trust snapshot source: <span className="badge">{trustComparison.current.source}</span>
+              </p>}
+              {trustComparison.previous && trustComparison.current && <details>
+                <summary>Trust policy documents</summary>
+                <div className="change-columns">
+                  <div><strong>Baseline · {trustComparison.previous.source}</strong>
+                    <pre className="json">{JSON.stringify(trustComparison.previous.trust_policy, null, 2)}</pre>
+                  </div>
+                  <div><strong>Current · {trustComparison.current.source}</strong>
+                    <pre className="json">{JSON.stringify(trustComparison.current.trust_policy, null, 2)}</pre>
+                  </div>
+                </div>
+              </details>}
+              <div className="form-row">
+                <label className="grow">Trust baseline review note<input aria-label="Trust baseline review note"
+                  value={trustBaselineNote} maxLength={500}
+                  onChange={event => setTrustBaselineNote(event.target.value)}
+                  placeholder="Optional analyst trust review note" /></label>
+                <button className="primary" disabled={busy || !trustComparison.current}
+                  onClick={() => { void captureTrustBaseline(); }}>Capture trust baseline</button>
+              </div>
+              <label>Trust policy JSON<textarea aria-label="Trust policy JSON" value={trustPolicyText}
+                rows={10} spellCheck={false} onChange={event => setTrustPolicyText(event.target.value)} /></label>
+              <div className="form-row">
+                <button className="primary" disabled={busy} onClick={() => { void submitTrustSnapshot(); }}>
+                  Save trust policy snapshot
+                </button>
+                <small>Manual JSON is labeled operator-supplied. This workflow does not write to AWS.</small>
+              </div>
             </section>}
             <div className="section-head"><h3>Current baseline</h3><span>{selected.baseline ? `${selected.baseline.grant_count} normalized grants · ${displayTime(selected.baseline.created_at)}` : "No baseline captured"}</span></div>
             <div className="form-row"><label className="grow">Baseline review note<input aria-label="Baseline review note" value={baselineNote} maxLength={500}
@@ -582,8 +712,29 @@ export default function App() {
               <div className="form-row">
                 <button className="primary" disabled={busy} onClick={() => { void configureAWS(); }}>Save AWS configuration</button>
                 <button disabled={busy} onClick={() => { void testAWS(); }}>Test credential availability</button>
-                <button disabled={busy || awsStatus.status !== "connected"} onClick={() => { void collectAWS(); }}>Collect all accessible roles</button>
+                <button disabled={busy || awsStatus.status !== "connected"} onClick={() => { void collectAWS(); }}>
+                  {selectedAWSRole ? `Collect ${selectedAWSRole}` : "Collect all accessible roles"}
+                </button>
               </div>
+              {awsStatus.status === "connected" && <div className="form-row">
+                <label className="grow">IAM role<select aria-label="IAM role to collect" value={selectedAWSRole}
+                  onChange={event => setSelectedAWSRole(event.target.value)}>
+                  <option value="">All accessible roles</option>
+                  {awsRoles.map(role => <option key={role.name} value={role.name}>{role.name}</option>)}
+                </select></label>
+              </div>}
+              {awsStatus.status === "connected" && awsRoles.length === 0 && !error &&
+                <p className="muted">No IAM roles were returned by the configured AWS account.</p>}
+              {selectedAWSRole && awsRoles.find(role => role.name === selectedAWSRole) && (() => {
+                const role = awsRoles.find(item => item.name === selectedAWSRole)!;
+                return <div className="model-summary" role="region" aria-label="Selected AWS role metadata">
+                  <div><span>Role ARN</span><code>{role.arn || "Unavailable"}</code></div>
+                  <div><span>Role ID</span><code>{role.role_id || "Unavailable"}</code></div>
+                  <div><span>Path</span><code>{role.path || "/"}</code></div>
+                  <div><span>Created</span><code>{displayTime(role.create_date)}</code></div>
+                  <div><span>Description</span><code>{role.description || "No description"}</code></div>
+                </div>;
+              })()}
               <div className="model-summary">
                 <div><span>Account</span><code>{awsStatus.account_id || "Not verified"}</code></div>
                 <div><span>Credential source</span><code>{awsStatus.credential_source}</code></div>
@@ -607,16 +758,43 @@ export default function App() {
           <section className="panel">
             <div className="section-head"><div><p className="eyebrow">IAM COLLECTION HISTORY</p><h2>Read-only AWS collection runs</h2></div>
               <span className="badge">{awsCollections.total} runs</span></div>
-            {awsCollections.items.length ? <div className="table-scroll"><table><thead><tr><th>Run</th><th>Source</th><th>Status</th><th>Account / region</th><th>Roles / policies</th><th>Failures</th><th>Started</th></tr></thead><tbody>
+            {awsCollections.items.length ? <div className="table-scroll"><table><thead><tr><th>Run</th><th>Source</th><th>Status</th><th>Account / region</th><th>Roles / policies</th><th>Policy versions</th><th>Failures</th><th>Started</th><th>Details</th></tr></thead><tbody>
               {awsCollections.items.map(run => <tr key={run.id}>
                 <td><code>{run.id}</code></td>
                 <td><span className={`badge ${run.source === "aws-collected" ? "ready" : "medium"}`}>{run.source === "aws-collected" ? "AWS-COLLECTED" : run.source.toUpperCase()}</span></td>
-                <td><span className={`badge ${run.status === "success" ? "ready" : run.status === "failed" ? "unavailable" : "medium"}`}>{run.status}</span></td>
+                <td><span className={`badge ${run.status === "complete" || run.status === "success" ? "ready" : run.status === "failed" ? "unavailable" : "medium"}`}>{run.status}</span></td>
                 <td>{run.account_id || "unknown"}<small>{run.region}</small></td>
                 <td>{run.identities_discovered} / {run.policies_collected}</td>
-                <td>{run.failure_count}</td><td>{displayTime(run.started_at)}</td>
+                <td>{run.policy_versions_collected}</td>
+                <td>{run.failure_count}{run.errors.length > 0 &&
+                  <details><summary>View errors</summary>
+                    <ul>{run.errors.map((item, index) =>
+                      <li key={index}>{typeof item === "object" && item !== null && "error" in item
+                        ? String(item.error)
+                        : String(item)}</li>)}</ul>
+                  </details>}</td>
+                <td>{displayTime(run.started_at)}</td>
+                <td><button disabled={busy} onClick={() => { void viewPolicyVersions(run.id); }}>View versions</button></td>
               </tr>)}
             </tbody></table></div> : <div className="empty"><p>No AWS collection runs have been recorded.</p></div>}
+            {selectedAWSRun && <section aria-label="Collected managed policy versions">
+              <div className="section-head"><div><p className="eyebrow">HISTORICAL POLICY VERSIONS</p>
+                <h3>Collection {selectedAWSRun}</h3></div>
+                <span className="badge">{awsPolicyVersions.length} versions</span></div>
+              {awsPolicyVersions.length ? <div className="table-scroll"><table><thead><tr>
+                <th>Role</th><th>Policy</th><th>Version</th><th>Default</th><th>Collected</th>
+              </tr></thead><tbody>{awsPolicyVersions.map(version =>
+                <tr key={version.id}>
+                  <td><code>{version.role_arn}</code></td>
+                  <td><code>{version.policy_name}</code><small>{version.policy_arn}</small></td>
+                  <td><code>{version.version_id}</code></td>
+                  <td><span className={`badge ${version.is_default ? "ready" : ""}`}>
+                    {version.is_default ? "ACTIVE DEFAULT" : "HISTORICAL"}
+                  </span></td>
+                  <td>{displayTime(version.collected_at)}</td>
+                </tr>)}</tbody></table></div> :
+                <div className="empty"><p>No managed policy versions were retained for this run.</p></div>}
+            </section>}
           </section>
         </section>}
         {screen === "Trust drift" && <section aria-label="Trust relationship analysis">
@@ -668,12 +846,17 @@ export default function App() {
           <section className="panel">
             <div className="section-head"><div><p className="eyebrow">EVENT HISTORY</p><h2>Uploaded CloudTrail records</h2></div>
               <span className="badge">{cloudTrailEvents.total} events</span></div>
-            {cloudTrailEvents.items.length ? <div className="table-scroll"><table><thead><tr><th>Event</th><th>Time</th><th>Actor</th><th>Account</th><th>Target</th><th>Source IP</th></tr></thead><tbody>
+            {cloudTrailEvents.items.length ? <div className="table-scroll"><table><thead><tr><th>Event</th><th>Time</th><th>Actor</th><th>Account</th><th>Target</th><th>Source IP</th><th>Evidence quality</th></tr></thead><tbody>
               {cloudTrailEvents.items.map(event => <tr key={event.id}>
                 <td><strong>{event.event_name}</strong><small>{event.event_id || event.id}</small></td>
                 <td>{displayTime(event.event_time)}</td><td><code>{event.actor_arn || "unknown"}</code></td>
                 <td>{event.aws_account_id || "unknown"}</td><td><code>{event.target_resource || "not provided"}</code></td>
                 <td>{event.source_ip || "unknown"}</td>
+                <td><span className={`badge ${event.validation_status === "complete" ? "ready" : "medium"}`}>
+                  {event.validation_status}
+                </span>{event.missing_fields.length > 0 &&
+                  <small>Missing: {event.missing_fields.join(", ")}</small>}
+                  {event.warnings.map(warning => <small key={warning}>{warning}</small>)}</td>
               </tr>)}
             </tbody></table></div> : <div className="empty"><p>No CloudTrail JSON events have been uploaded.</p></div>}
           </section>

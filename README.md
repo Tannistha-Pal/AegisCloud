@@ -1,173 +1,257 @@
-# AegisCloud — Local IAM Policy Drift
+# AegisCloud
 
-AegisCloud is a local-first IAM/workload identity inventory and policy-drift review
-prototype. It runs on synthetic or operator-supplied JSON policy snapshots:
-FastAPI, SQLite/SQLAlchemy, Alembic and a React/Vite dashboard. Synthetic mode does
-not require an AWS account, credentials, Boto3, CloudTrail, or external services.
+AegisCloud is a local-first cloud identity drift detection and security-analysis
+workspace. It inventories IAM identities, compares permission and trust-policy
+snapshots with analyst-approved baselines, explains deterministic risk findings,
+optionally collects read-only AWS IAM configuration, and investigates uploaded
+CloudTrail evidence.
 
-The local workflow is:
+## Problem statement
 
-1. Load deterministic synthetic identities or run one of five scenario demonstrations.
-2. Register a local identity or select a synthetic identity.
-3. Add a policy snapshot and explicitly capture its baseline.
-4. Submit a newer policy and compare normalized Allow and Deny grants, including
-   resources and syntactic condition changes.
-5. Review changes and explainable heuristic risk, then approve, dismiss, resolve, or
-   reopen a finding.
+IAM changes are difficult to review because permission grants, role trust policies,
+managed-policy versions, and audit events are stored in separate systems. AegisCloud
+creates a local, explainable review workflow that preserves provenance and avoids
+claiming effective authorization where only declared policy data is available.
 
-`approved` means a local analyst reviewed the finding. It never changes a cloud or
-local IAM policy. The engine identifies **syntactic policy drift**, not authorization
-impact: it does not calculate AWS effective permissions or evaluate trust relationships.
+## Objectives
 
-## Run locally
+- Maintain normalized IAM identity and policy snapshots.
+- Detect permission, resource-scope, condition, and trust-policy drift.
+- Preserve AWS collected configuration and historical managed-policy versions.
+- Separate synthetic, mocked, operator-supplied, AWS-collected, and uploaded evidence.
+- Explain findings without treating heuristic scores as AWS authorization decisions.
+- Keep the application loopback-only and do not expose credentials or public access.
 
-Prerequisites: Python 3.12 or 3.13 and Node.js 22.12+ with npm.
+## Key features
+
+- Synthetic IAM scenarios and operator-created identities.
+- Permission baselines, Allow/Deny drift, scope changes, condition changes, and
+  explainable risk findings.
+- Trust-policy baselines, principal/account/service/wildcard/condition drift, and
+  explicit unsupported-construct warnings.
+- Optional AWS provider-chain connection and read-only role collection.
+- Role enumeration and individual-role selection.
+- Attached managed-policy version enumeration, default-version identification,
+  URL-decoded policy documents, and historical version persistence.
+- Complete, partial, and failed collection states with bounded retries and
+  per-resource errors.
+- CloudTrail JSON upload, duplicate handling, incomplete-record preservation, and
+  exact resource/event correlation with no-causation labeling.
+- CSV formula-prefix protection and sanitized CloudTrail sensitive fields.
+- API-backed React dashboard, snapshots, baselines, findings, provenance, and
+  collection history.
+
+## Implementation status
+
+| Status | Capability |
+|---|---|
+| COMPLETED | Synthetic IAM policy drift, permission/trust baselines, finding review, CSV export |
+| COMPLETED | Mocked AWS role/policy collection, pagination, retries, historical policy versions |
+| COMPLETED | Operator-supplied trust workflow and unsupported-construct preservation |
+| COMPLETED | Uploaded CloudTrail parsing, deduplication, incomplete evidence, exact correlation |
+| MOCK-TESTED | AWS collection and policy-version retrieval using Botocore Stubber |
+| NOT LIVE-VALIDATED | AWS collection against an authorized real account |
+| PLANNED | Authentication/authorization for any future non-loopback deployment |
+| PLANNED | Live CloudTrail ingestion and effective AWS permission evaluation |
+
+## Technology stack
+
+- Backend: Python 3.12/3.13, FastAPI, Pydantic, SQLAlchemy, SQLite, Alembic.
+- AWS: Boto3 and Botocore, standard AWS credential provider chain.
+- Frontend: React 19, TypeScript 7, Vite 7.
+- Tests: Pytest, Vitest, Testing Library, Botocore Stubber.
+- CI: GitHub Actions, pip-audit, npm audit, Gitleaks.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  UI[React dashboard] --> API[FastAPI local API]
+  API --> IAM[IAM policy and trust engines]
+  IAM --> DB[(SQLite and Alembic)]
+  API --> AWS[AWS IAM and STS read-only calls]
+  AWS --> DB
+  CT[CloudTrail JSON upload] --> Parser[Validated extraction]
+  Parser --> Correlation[Exact evidence correlation]
+  Correlation --> DB
+  DB --> UI
+```
+
+The backend uses additive migrations and retains the existing SOC/telemetry tables.
+AWS data is stored with explicit source labels. Historical managed-policy versions
+are separate from active permission snapshots, so old versions never become active
+permissions automatically.
+
+## Project structure
+
+```text
+backend/app/          FastAPI routes, models, IAM/AWS/trust/CloudTrail services
+backend/migrations/   Additive Alembic revisions 0001 through 0006
+backend/tests/        Backend unit, integration, migration, and mocked AWS tests
+frontend/src/         React dashboard, API client, types, styles, and tests
+scripts/dev.py        Local dependency/bootstrap and loopback launcher
+docs/                 Architecture, smoke workflow, test report, and research evidence
+.github/workflows/    Reproducible CI and security checks
+runtime/              Default local SQLite database and generated runtime files
+```
+
+## Installation
+
+Prerequisites:
+
+- Python 3.12 or 3.13.
+- Node.js 22.12 or newer with npm.
+- No AWS account is required for synthetic or mocked workflows.
+
+Windows:
 
 ```powershell
-# Windows PowerShell, from the repository root
 .\start_windows.cmd
 ```
 
+macOS/Linux:
+
 ```bash
-# macOS/Linux, from the repository root
 bash start_unix.sh
 ```
 
-Open http://127.0.0.1:5173. To stop the app, press Ctrl+C in the launcher terminal.
-The launcher binds locally, installs the locked backend/frontend dependencies when
-needed, and starts the API and UI. Startup applies Alembic migrations. It does not
-seed IAM identities automatically; click **Load synthetic sample** in the UI or call
-`POST /api/identities/seed`.
+The launcher creates `.venv`, installs the locked Python dependencies, runs
+`npm ci`, applies migrations, and starts:
 
-The `.cmd` launcher works with standard PowerShell execution policies and does not
-require changing or bypassing the system policy. To run the Python launcher directly,
-use `python .\scripts\dev.py`.
+- UI: `http://127.0.0.1:5173`
+- API: `http://127.0.0.1:8000`
+- OpenAPI: `http://127.0.0.1:8000/docs`
 
-If PowerShell blocks the unsigned startup script, leave execution policy unchanged
-and run `python .\scripts\dev.py` from the repository root instead.
-The Vite proxy defaults to `http://127.0.0.1:8000`; set `AEGIS_API_TARGET` to point
-it at another local API port when running an isolated development instance.
+To run without the PowerShell script, use `python .\scripts\dev.py`.
 
-The default SQLite database is `runtime/aegiscloud.db`. Configure a different local
-database with `AEGIS_DATABASE_URL`. Migration `0002` adds IAM domain tables, and
-`0003` adds Deny-delta columns without dropping or rewriting existing telemetry/SOC
-tables or rows. Existing legacy SOC API/data and ML code are retained, but are not
-the IAM product workflow.
+## Local development
 
-## Local API and review
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+npm.cmd --prefix frontend run dev
+```
 
-Interactive API documentation: http://127.0.0.1:8000/docs while running.
+Use a disposable database while testing:
+
+```powershell
+$env:AEGIS_DATABASE_URL = "sqlite:///C:/path/to/aegiscloud-test.db"
+```
+
+## Environment configuration
+
+Copy `.env.example` to `.env` only when overrides are required. The launcher accepts
+only `AEGIS_` entries from `.env`; AWS configuration is read through the standard
+provider chain.
+
+| Variable | Purpose |
+|---|---|
+| `AEGIS_DATABASE_URL` | Optional SQLite database URL |
+| `AEGIS_SEED_DEMO` | Set `true` only to seed legacy demo telemetry |
+| `AEGIS_TRUST_LOCAL_MODELS` | Explicit opt-in for trusted local ML artifacts |
+| `AEGIS_MODEL_DIR` | Trusted local model directory |
+| `AWS_REGION` / `AWS_DEFAULT_REGION` | Optional AWS region |
+| `AWS_PROFILE` | Optional profile name; credentials remain provider-managed |
+
+AegisCloud never asks for, reads from request fields, logs, or stores raw AWS secret
+access keys or session tokens.
+
+## AWS configuration
+
+Configure an optional profile/region in **AWS integration**, or use environment,
+shared credentials, SSO, ECS/EKS, EC2, or another standard provider-chain source.
+The application uses only these read-only IAM/STS operations:
+
+```text
+sts:GetCallerIdentity
+iam:ListRoles
+iam:GetRole
+iam:ListAttachedRolePolicies
+iam:GetPolicy
+iam:ListPolicyVersions
+iam:GetPolicyVersion
+iam:ListRolePolicies
+iam:GetRolePolicy
+```
+
+The least-privilege policy should grant only those actions for the intended account.
+No IAM write or delete action is used. AWS collection is optional and no live account
+has been used for validation in this repository.
+
+## API overview
 
 | Method | Route | Purpose |
 |---|---|---|
-| `GET` | `/api/dashboard` | API-backed identity/finding totals, pending reviews, risk distribution, recent snapshots |
-| `GET` | `/api/identities?q=&identity_type=&page=&size=` | Search normalized identity inventory |
-| `POST` | `/api/identities` | Register a local identity (no provider credentials or external calls) |
-| `POST` | `/api/identities/seed` | Idempotently load synthetic identities and starting policy snapshots |
-| `GET` | `/api/identities/{id}` | Identity, baseline/current comparison, and snapshot history |
-| `POST` | `/api/identities/{id}/baseline` | Capture the latest valid snapshot as a baseline |
-| `POST` | `/api/identities/{id}/snapshots` | Validate/persist a policy snapshot and compare it with the latest baseline |
-| `GET` | `/api/demo/scenarios` | List five synthetic scenarios and expected outcomes |
-| `POST` | `/api/demo/scenarios/{scenario_id}/run` | Persist and execute a scenario demonstration |
-| `POST` | `/api/demo/reset` | Remove scenario-tagged records only (exact confirmation required) |
-| `GET` | `/api/findings?status=&identity_id=&page=&size=` | List policy drift findings |
-| `GET` | `/api/findings/{id}` | Finding details and risk-rule explanations |
-| `PATCH` | `/api/findings/{id}` | Set `status` to `open`, `approved`, `dismissed`, or `resolved` |
-| `GET` | `/api/findings/export?format=json\|csv` | Download findings |
-| `GET` | `/api/aws/status` | AWS provider-chain status and connection metadata |
-| `PUT` | `/api/aws/config` | Save region/profile configuration without secrets |
-| `POST` | `/api/aws/test` | Validate STS account access |
-| `POST` | `/api/aws/collect` | Read-only IAM role collection |
-| `GET` | `/api/aws/collections` | AWS collection history |
-| `GET` | `/api/aws/collections/{id}` | Collection details and errors |
-| `GET` | `/api/aws/collections/latest` | Latest successful or partial collection |
-| `POST` | `/api/trust/identities/{id}/snapshots` | Add a trust-policy snapshot |
-| `POST` | `/api/trust/identities/{id}/baseline` | Capture a trust baseline |
-| `GET` | `/api/trust/identities/{id}/comparison` | Compare trust baseline and current snapshot |
-| `GET/PATCH` | `/api/trust/findings/{id}` | List/filter or review trust findings |
+| `GET` | `/api/health` | Local database and boundary status |
+| `GET` | `/api/dashboard` | API-backed metrics |
+| `GET/POST` | `/api/identities` | Inventory and local identity registration |
+| `POST` | `/api/identities/{id}/baseline` | Capture permission baseline |
+| `POST` | `/api/identities/{id}/snapshots` | Store and compare permission snapshot |
+| `GET/PATCH` | `/api/findings/{id}` | Inspect/review permission findings |
+| `GET` | `/api/findings/export?format=json\|csv` | Export permission findings |
+| `GET` | `/api/aws/status` | Provider-chain connection status |
+| `PUT` | `/api/aws/config` | Store region/profile reference only |
+| `POST` | `/api/aws/test` | Validate STS identity |
+| `GET` | `/api/aws/roles` | Enumerate role metadata |
+| `POST` | `/api/aws/collect` | Collect all roles or one selected role |
+| `GET` | `/api/aws/collections/{id}/policy-versions` | Inspect retained historical versions |
+| `POST` | `/api/trust/identities/{id}/snapshots` | Store trust snapshot |
+| `POST` | `/api/trust/identities/{id}/baseline` | Capture trust baseline |
+| `GET` | `/api/trust/identities/{id}/comparison` | Compare trust baseline/current snapshot |
 | `POST` | `/api/cloudtrail/upload` | Upload CloudTrail JSON |
-| `GET` | `/api/cloudtrail/events` | Investigate uploaded event history |
-| `GET` | `/api/cloudtrail/findings/{id}/correlations` | View possible finding correlations |
+| `GET` | `/api/cloudtrail/events` | Investigate uploaded events |
+| `GET` | `/api/cloudtrail/findings/{id}/correlations` | Inspect evidence correlations |
 
-Example capture and compare:
-
-```json
-POST /api/identities/syn_role_worker/baseline
-{"note":"Reviewed local fixture"}
-```
-
-```json
-POST /api/identities/syn_role_worker/snapshots
-{
-  "label":"reviewed policy snapshot",
-  "policy_document":{
-    "Version":"2012-10-17",
-    "Statement":[
-      {"Effect":"Allow","Action":"sqs:ReceiveMessage","Resource":"arn:aws:sqs:us-east-1:111122223333:orders"},
-      {"Effect":"Allow","Action":"iam:PassRole","Resource":"*"}
-    ]
-  }
-}
-```
-
-Actions are normalized case-insensitively; resource strings are preserved. Statement
-and action/resource arrays are supported, and duplicate grants are collapsed. JSON
-key ordering or formatting alone does not create drift. Conditions are preserved and
-compared as JSON, but their meaning is not evaluated. Explicit Deny deltas are
-reported separately from Allow grants; they are not treated as Allow permissions.
-`NotAction`, `NotResource`, and principal-based forms are rejected with a clear
-validation error. Unsupported policy constructs are not silently approximated.
-
-Risk is a deterministic review heuristic, not a probability or AWS risk rating.
-Added grants can trigger documented points for new Allow permissions, wildcard action
-or resource, privileged IAM/role actions, secret reads, destructive actions, data
-writes, KMS decryption, sensitive resource names, and condition changes. Removing an
-Allow grant by itself scores zero and is explicitly described as a removal, not a
-security threat. Adding an explicit Deny scores zero; removing a Deny guardrail gets
-a documented rule because it may remove a restriction elsewhere. Each finding
-includes a capped score (0–100), risk level, triggered rules, explanation, potential
-impact, and remediation. A narrower resource scope is identified separately and does
-not receive privilege-expansion points. A broader matching resource pattern is also
-reported as a scope expansion; its wildcard/resource points explain its contribution.
-
-## Synthetic scenario demonstrations
-
-The **Demonstrations** page includes five ready-to-run, explicitly labeled scenarios:
-Normal Payment-Service, expanded S3 access, wildcard S3 permissions, excessive
-Backup-Service privileges, and sensitive IAM permissions on an application identity.
-Each card provides the identity configuration, baseline and modified JSON policy,
-expected drift/risk explanation, and the actual result after running it.
-
-Use the **Reset scenario data** control and type `RESET DEMO` to confirm. The API
-requires `{"confirm":"RESET_DEMO_SCENARIOS"}`. Reset removes only tagged scenario
-identities and their snapshots, baselines, and findings. It preserves unrelated
-identities and all audit history.
-
-## Current scope and limitations
-
-Phase 3 adds optional read-only AWS collection, trust-policy drift findings, and
-uploaded CloudTrail event investigation. The AWS collector uses Boto3 and the standard
-AWS credential provider chain. It never writes to AWS and never stores raw credentials.
-AWS collection is unavailable until credentials and permissions are configured; the
-application remains fully usable in synthetic/local mode.
-
-Trust-policy analysis normalizes principals, actions, and conditions and produces
-separate findings. It does not evaluate effective AWS authorization or claim that an
-external principal is malicious. CloudTrail support is based only on uploaded JSON
-files. Event-to-finding matches are labeled possible correlations, not proof of
-causation. Live CloudTrail monitoring is not implemented.
-
-The prior SOC event/incident APIs and ML research modules remain in the repository
-for data/history compatibility; the active React UI now presents IAM inventory,
-baselines and drift findings instead.
-
-## Tests
+## Testing
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 npm.cmd --prefix frontend test
 npm.cmd --prefix frontend run build
+.\.venv\Scripts\python.exe -m pip_audit -r backend\requirements.lock
+npm.cmd --prefix frontend audit --audit-level=high
+git diff --check
 ```
 
-See [architecture and API](docs/ARCHITECTURE.md), [synthetic workflow](docs/SMOKE_TEST.md),
-and [validation report](docs/TEST_REPORT.md).
+Backend tests use temporary SQLite databases. AWS tests use Botocore Stubber and
+never require credentials. Frontend tests cover role selection, collection state,
+trust editing/baselines, incomplete CloudTrail evidence, API errors, and the existing
+synthetic workflow.
+
+## Security features
+
+- Loopback-only host binding and trusted-host/origin checks.
+- No public CORS configuration or unauthenticated network exposure.
+- Request-size limits and Pydantic input validation.
+- Read-only AWS API calls, bounded timeouts/retries, and provider-chain credentials.
+- No raw AWS secrets in configuration, database, logs, or API responses.
+- CSV formula-prefix neutralization.
+- Sensitive CloudTrail field redaction.
+- Exact-resource and supported-event CloudTrail correlation without account-only
+  matching.
+- Explicit incomplete/partial evidence status and no findings from incomplete
+  collection data.
+- Additive migrations that preserve legacy SOC and IAM records.
+
+Authentication and authorization are intentionally not implemented for the current
+single-device local workspace. They must be designed and reviewed separately before
+any future deployment beyond loopback.
+
+## Known limitations
+
+- No live AWS account validation.
+- No effective AWS permission evaluation or condition-language evaluation.
+- No resource-policy, SCP, permission-boundary, or cross-account authorization model.
+- CloudTrail ingestion is file-based; live monitoring is not implemented.
+- Correlations are evidence matches, not proof of causation.
+- The application is not production-ready for public or multi-user deployment.
+
+## Future improvements
+
+- Authorized live-account validation and a documented least-privilege test account.
+- Authentication, authorization, audit isolation, and deployment hardening.
+- Live CloudTrail ingestion and event replay.
+- Effective permission and trust-policy semantic evaluation.
+- CI-supported migration downgrade/upgrade matrix and release artifacts.
+
+See [architecture](docs/ARCHITECTURE.md), [demonstration workflow](docs/SMOKE_TEST.md),
+and [test report](docs/TEST_REPORT.md).

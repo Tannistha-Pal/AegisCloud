@@ -125,19 +125,24 @@ class DemoResetRequest(BaseModel):
 
 class AWSConfigRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    region: str = Field(default="us-east-1", min_length=1, max_length=80)
+    region: str = Field(
+        default="us-east-1",
+        min_length=1,
+        max_length=80,
+        pattern=r"^[a-z0-9-]+$",
+    )
     profile_name: str | None = Field(default=None, max_length=200)
 
 
 class AWSCollectionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    role_name: str | None = Field(default=None, max_length=200)
+    role_name: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 class TrustSnapshotRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     trust_policy: dict[str, Any]
-    source: Literal["synthetic", "mocked", "aws-collected"] = "synthetic"
+    source: Literal["synthetic", "mocked", "aws-collected", "operator-supplied"] = "synthetic"
     label: str = Field(default="Trust policy snapshot", min_length=1, max_length=160)
 
 

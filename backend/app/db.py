@@ -166,6 +166,33 @@ class AWSCollectionRun(Base):
     data: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
 
 
+class AWSManagedPolicyVersion(Base):
+    __tablename__ = "aws_managed_policy_versions"
+    __table_args__ = (
+        UniqueConstraint(
+            "collection_run_id",
+            "policy_arn",
+            "version_id",
+            name="uq_aws_policy_version",
+        ),
+    )
+    id: Mapped[str] = mapped_column(String(60), primary_key=True)
+    collection_run_id: Mapped[str] = mapped_column(
+        ForeignKey("aws_collection_runs.id"), index=True, nullable=False
+    )
+    account_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    region: Mapped[str] = mapped_column(String(80), nullable=False)
+    role_arn: Mapped[str] = mapped_column(String(500), nullable=False)
+    policy_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    policy_arn: Mapped[str] = mapped_column(String(500), nullable=False)
+    version_id: Mapped[str] = mapped_column(String(40), nullable=False)
+    is_default: Mapped[bool] = mapped_column(nullable=False, default=False)
+    create_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    document: Mapped[dict] = mapped_column(JSON, nullable=False)
+    document_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class TrustPolicySnapshot(Base):
     __tablename__ = "iam_trust_policy_snapshots"
     id: Mapped[str] = mapped_column(String(60), primary_key=True)
@@ -216,7 +243,7 @@ class CloudTrailEvent(Base):
     id: Mapped[str] = mapped_column(String(100), primary_key=True)
     event_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
     event_name: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
-    event_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False)
+    event_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True, nullable=True)
     actor_arn: Mapped[str | None] = mapped_column(String(500), nullable=True)
     actor_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
     aws_account_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
@@ -227,6 +254,9 @@ class CloudTrailEvent(Base):
     raw_event: Mapped[dict] = mapped_column(JSON, nullable=False)
     source: Mapped[str] = mapped_column(String(30), nullable=False, default="cloudtrail-upload")
     imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    validation_status: Mapped[str] = mapped_column(String(20), nullable=False, default="complete")
+    missing_fields: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    warnings: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
 
 
 class FindingCloudTrailCorrelation(Base):

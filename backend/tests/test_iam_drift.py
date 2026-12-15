@@ -1,4 +1,5 @@
 import copy
+import csv
 
 import pytest
 
@@ -126,6 +127,47 @@ def test_seed_baseline_compare_status_dashboard_and_export(client):
     csv_export = client.get("/api/findings/export", params={"format": "csv"})
     assert csv_export.status_code == 200
     assert "iam:passrole" in csv_export.text
+
+
+@pytest.mark.parametrize("formula_prefix", ["=", "+", "-", "@"])
+def test_findings_csv_escapes_spreadsheet_formula_prefixes(client, formula_prefix):
+    registered = client.post("/api/identities", json={
+        "name": f"{formula_prefix}1+1",
+        "identity_type": "role",
+    })
+    assert registered.status_code == 201
+    identity_id = registered.json()["id"]
+    baseline_policy = {
+        "Statement": [
+            {"Effect": "Allow", "Action": "s3:GetObject", "Resource": "arn:aws:s3:::example/*"},
+        ],
+    }
+    changed_policy = {
+        "Statement": [
+            {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"],
+             "Resource": "arn:aws:s3:::example/*"},
+        ],
+    }
+    assert client.post(
+        f"/api/identities/{identity_id}/snapshots",
+        json={"policy_document": baseline_policy},
+    ).status_code == 200
+    assert client.post(
+        f"/api/identities/{identity_id}/baseline",
+        json={"note": "CSV export test"},
+    ).status_code == 200
+    assert client.post(
+        f"/api/identities/{identity_id}/snapshots",
+        json={"policy_document": changed_policy},
+    ).status_code == 200
+
+    exported = client.get("/api/findings/export", params={"format": "csv"})
+    assert exported.status_code == 200
+    finding = next(
+        row for row in csv.DictReader(exported.text.splitlines())
+        if row["identity_id"] == identity_id
+    )
+    assert finding["identity_name"] == f"'{formula_prefix}1+1"
 
 
 def test_invalid_snapshot_is_rejected_without_writing_and_no_baseline_is_truthful(client):
@@ -447,5 +489,5 @@ def test_iam_migrations_preserve_existing_soc_records(tmp_path):
                      else "SELECT COUNT(*) FROM events WHERE event_id = :id"),
                 {"id": expected_id},
             ).scalar_one() == 1
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0004"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0006"
     engine.dispose()

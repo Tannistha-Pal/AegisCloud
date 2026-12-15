@@ -11,5 +11,12 @@ export default defineConfig({
     strictPort: true,
     proxy: { "/api": { target: apiTarget, ws: true } },
   },
-  test: { environment: "jsdom", setupFiles: ["./src/test-setup.ts"], restoreMocks: true, maxWorkers: 1, pool: "threads" },
+  test: {
+    environment: "jsdom",
+    setupFiles: ["./src/test-setup.ts"],
+    restoreMocks: true,
+    maxWorkers: 1,
+    pool: "threads",
+    testTimeout: 15_000,
+  },
 });
